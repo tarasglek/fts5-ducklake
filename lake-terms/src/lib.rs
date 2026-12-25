@@ -5,8 +5,8 @@ use duckdb::{Connection, Transaction, params};
 use rusqlite::Connection as Sqlite;
 use std::borrow::Cow;
 
-// Increment on changes to normalization, tokenizer or position encoding.
-const FORMAT: i32 = 1;
+// Increment on changes to tables, normalization, tokenizer or position encoding.
+const FORMAT: i32 = 2;
 
 fn ident(s: &str) -> Result<String> {
     ensure!(
@@ -104,7 +104,7 @@ impl Index {
     pub fn init(&self, tx: &Transaction<'_>) -> Result<()> {
         let (format, posting, docs) = (&self.format, &self.posting, &self.docs);
         tx.execute_batch(&format!(
-            "CREATE TABLE IF NOT EXISTS {format}(version INTEGER, projection BIGINT, docs VARCHAR)"
+            "CREATE TABLE IF NOT EXISTS {format}(version INTEGER, projection BIGINT, docs VARCHAR, next BIGINT)"
         ))?;
         if tx.query_row(&format!("SELECT count(*)=0 FROM {format}"), [], |r| {
             r.get::<_, bool>(0)
@@ -119,7 +119,7 @@ impl Index {
                 ALTER TABLE {posting} SET SORTED BY (term ASC, doc ASC)"
             ))?;
             tx.execute(
-                &format!("INSERT INTO {format} VALUES (?,?,?)"),
+                &format!("INSERT INTO {format} VALUES (?,?,?,1)"),
                 params![FORMAT, self.projection, &self.docs_name],
             )?;
         }
@@ -130,7 +130,8 @@ impl Index {
     /// Read temp `(slot BIGINT, text VARCHAR)`, producing temp `(slot, doc, len)`.
     /// Insert all mapped rows in `all_docs` before the next append or commit; append checks the
     /// last batch of this connection. Table names starting with `_lt_` are reserved.
-    /// Roll back the caller's transaction on any error. Never delete old IDs.
+    /// Roll back the caller's transaction on any error, commit included, then redo the whole batch.
+    /// Of two transactions appending at once, only one can commit. Never delete old IDs.
     pub fn append(&self, tx: &Transaction<'_>, texts: &str, mapped: &str) -> Result<()> {
         self.validate(tx)?;
         ensure!(
@@ -139,7 +140,7 @@ impl Index {
         );
         let input = format!("temp.main.{}", temp_name(texts)?);
         let output = temp_name(mapped)?;
-        let (docs, posting, last) = (&self.docs, &self.posting, &self.last);
+        let (docs, posting, last, format) = (&self.docs, &self.posting, &self.last, &self.format);
         tx.execute_batch(&format!(
             "CREATE TEMP TABLE IF NOT EXISTS {last}(low BIGINT, high BIGINT)"
         ))?;
@@ -160,9 +161,12 @@ impl Index {
             )?,
             "slots must be unique and non-null"
         );
+        // DuckLake commits parallel inserts, but not two updates of one row. Taking IDs by update
+        // makes the second writer fail; max(doc)+1 would give both the same IDs.
         tx.execute_batch(&format!("
             CREATE TEMP TABLE _lt_batch AS SELECT slot,
-                (SELECT coalesce(max(doc),0) FROM {docs}) + row_number() OVER (ORDER BY slot) AS doc FROM {input};
+                (SELECT next-1 FROM {format}) + row_number() OVER (ORDER BY slot) AS doc FROM {input};
+            UPDATE {format} SET next = next + (SELECT count(*) FROM _lt_batch);
             CREATE TEMP TABLE _lt_tokens(term VARCHAR, doc BIGINT, p INTEGER)"))?;
         let mut fts = tokenizer()?;
         {

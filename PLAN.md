@@ -14,6 +14,7 @@
 - [x] Nightly: 8 seeds × 404 edits. Same rows and scores after reopen and merge. 14 min.
 - [x] Before release: fetch TREC-COVID locally. Never commit corpus. 50 topics, up to 100 hits each = FTS5, same order.
 - [x] Real lake copy, 733,863 blocks. 413 queries, 9.2M hits, all same as FTS5. Slowest timed search 0.73 s.
+- [x] Two writers at once: never the same ID, on any catalog. Loser fails and redoes batch.
 - [ ] Speed with many old hidden generations + long queries. Profile before fixing.
 
 ## 2b · Lance instead? Decide before bucket-lake
@@ -23,7 +24,17 @@
 - [x] Both on a throwaway R2 bucket, public text only. See Learned.
 - [ ] Astra review: Lance or DuckLake + lake-terms.
 
-## 3 · bucket-lake
+## 3 · bucket-lake — ON HOLD
+
+Other session may run the DuckLake catalog in a Cloudflare Durable Object. It then orders commits, so no catalog CAS here. Keep decisions free of I/O (sans-IO): functions take state and events, return next action; thin shell does network. Whichever catalog, still needed:
+
+- [ ] Durable Object: does a second update of one row fail, as in DuckLake locally? `lake-terms` IDs depend on it. Run `two_writers_never_share_ids` against it.
+- [ ] Lost replies: batch ID stored with batch, so retry stores once. Lance cases below.
+- [ ] Catalog holds file keys: Cloudflare could read data. OK for user?
+- [ ] Catalog export + tested restore. Pi-deleted sessions exist only in lake.
+- [ ] Round trips per search, catalog remote.
+
+If bucket-lake returns:
 
 - [ ] Before publish: every posting has its doc, every doc once. Refuse commit otherwise.
 - [ ] First slice: catalog only. Two fresh clients, synthetic SQLite catalog, age recipients, explicit init/read/replace. No DuckLake, cache, merge or delete yet.
@@ -46,6 +57,7 @@
 
 ## Learned
 
+- 2026-12-25 — Two DuckLake appends commit at once, both got ID 1 from `max(doc)+1`. SQLite catalog hides it (file lock). Now one-row counter, updated per append; format version 2.
 - 2026-12-25 — Lance test inputs, FTS5 as judge: Unicode marks, repeated words in phrases, late match, merge per row, 64 random nested queries. No bug found; 40 more seeds (2,560 queries) also same as FTS5. Planted bugs were caught.
 - 2026-12-25 — Real R2, TREC-COVID, bucket in Eastern Europe, 6 queries × 5, new process each. Cold median: lake-terms encrypted 1.03–1.63 s, plain 1.12–1.69 s, Lance top 100 1.61–2.26 s. Requests: 5–24, 7–31, 26–63. lake-terms used local catalog; fetching 150 KB takes 0.15–0.37 s more. Lance repeat in same process 0.06–0.08 s; lake-terms repeat in new process with cache_httpfs 0.28–0.61 s.
 - 2026-12-25 — DuckLake encryption costs nothing seen: postings 65.3 MB (plain 65.9), not slower.

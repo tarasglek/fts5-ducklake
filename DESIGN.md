@@ -91,8 +91,11 @@ CREATE TEMP VIEW live AS SELECT d.* FROM l.doc d JOIN
 `max(doc)+1` to `penguin`. Searching `walrus` returns `penguin`. In a DuckDB test with the view
 above, the rewrite returned only `penguin`; another generation with no docs returned neither.
 
-**R — Allocate from all `doc`, never `live`.** Reserve consecutive IDs above `coalesce(max(doc),0)`
-in the current attempt. Never delete or renumber docs during merges. Discard IDs on a lost race.
+**M — Two writers.** DuckLake lets parallel inserts both commit. With `max(doc)+1` two writers got
+the same ID (reproduced, DuckDB catalog). `body_format.next` now holds the next ID and each append
+updates it: DuckLake rejects the second update, and the loser redoes its whole batch.
+
+**R — Allocate from `next`, never from `live`.** Reserve consecutive IDs in the current attempt. Never delete or renumber docs during merges. Discard IDs on a lost race.
 Old postings cost space; merging won't reclaim them. No routine pruning. If needed, rebuild from
 latest generations, replacing docs, postings and versions together. Never mix old and new IDs.
 Reject mismatched tokenizer, position format or searchable-field versions on read and write;

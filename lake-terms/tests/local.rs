@@ -183,3 +183,102 @@ fn catalog_may_be_attached_under_another_name() -> Result<()> {
     let index = Index::new("body", "other.docs", "live2", 1)?;
     index.score(&db, &lake_terms::Query::Phrase("x".into()), "hits")
 }
+
+// DuckLake lets two appends commit at once. Both must not get the same IDs.
+#[test]
+fn two_writers_never_share_ids() -> Result<()> {
+    // Rows in files, then rows kept in the catalog.
+    two_writers(0)?;
+    two_writers(1000)
+}
+
+fn two_writers(inline: u32) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    // SQLite's file lock would hide the race. A DuckDB catalog allows both transactions.
+    let mut a = Connection::open_in_memory()?;
+    let path = dir.path().display();
+    a.execute_batch(&format!(
+        "SET autoinstall_known_extensions=false; LOAD ducklake;
+        ATTACH 'ducklake:{path}/catalog.duckdb' AS l (DATA_PATH '{path}/data/', DATA_INLINING_ROW_LIMIT {inline});
+        CREATE TABLE l.docs(doc BIGINT, len BIGINT, source BIGINT)"
+    ))?;
+    let mut b = a.try_clone()?;
+    for db in [&a, &b] {
+        db.execute_batch(
+            "CREATE TEMP VIEW live AS FROM l.docs; CREATE TEMP TABLE fresh(slot BIGINT, text VARCHAR)",
+        )?;
+    }
+    let tx = a.transaction()?;
+    index()?.init(&tx)?;
+    tx.commit()?;
+    let first = a.transaction()?;
+    let second = b.transaction()?;
+    first.execute_batch("INSERT INTO fresh VALUES(1,'walrus')")?;
+    second.execute_batch("INSERT INTO fresh VALUES(2,'penguin')")?;
+    append(&first)?;
+    append(&second)?;
+    first.commit()?;
+    let error = second.commit().unwrap_err().to_string();
+    assert!(error.to_lowercase().contains("conflict"), "{error}");
+    // The loser starts over, its input too, and gets the next ID.
+    let retry = b.transaction()?;
+    retry.execute_batch("INSERT INTO fresh VALUES(2,'penguin')")?;
+    append(&retry)?;
+    retry.commit()?;
+    for (word, source) in [("walrus", 1), ("penguin", 2)] {
+        index()?.score(&a, &lake_terms::Query::Phrase(word.into()), "hits")?;
+        let found: String = a.query_row(
+            "SELECT list((source,doc))::VARCHAR FROM hits JOIN live USING(doc)",
+            [],
+            |r| r.get(0),
+        )?;
+        assert_eq!(found, format!("[({source}, {source})]"), "{word}");
+    }
+    // Four threads, each retrying until its five rows are in.
+    let workers = (0..4)
+        .map(|w| Ok((w, a.try_clone()?)))
+        .collect::<Result<Vec<_>>>()?;
+    let retries = std::thread::scope(|scope| {
+        let threads: Vec<_> = workers
+            .into_iter()
+            .map(|(w, mut db)| scope.spawn(move || race(&mut db, w)))
+            .collect();
+        threads
+            .into_iter()
+            .map(|t| t.join().unwrap())
+            .sum::<Result<i32>>()
+    })?;
+    eprintln!("inline {inline}: {retries} retries");
+    index()?.score(&a, &lake_terms::Query::Phrase("racer".into()), "hits")?;
+    let found: String = a.query_row(
+        "SELECT (count(*), count(DISTINCT doc), count(DISTINCT source))::VARCHAR FROM hits JOIN live USING(doc)",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(found, "(20, 20, 20)");
+    Ok(())
+}
+
+fn race(db: &mut Connection, worker: i32) -> Result<i32> {
+    db.execute_batch(
+        "CREATE TEMP VIEW live AS FROM l.docs; CREATE TEMP TABLE fresh(slot BIGINT, text VARCHAR)",
+    )?;
+    let mut retries = 0;
+    for row in 0..5 {
+        loop {
+            let tx = db.transaction()?;
+            let source = 100 + worker * 10 + row;
+            tx.execute_batch(&format!("INSERT INTO fresh VALUES({source},'racer')"))?;
+            append(&tx)?;
+            match tx.commit() {
+                Ok(()) => break,
+                Err(e) => anyhow::ensure!(
+                    e.to_string().to_lowercase().contains("conflict") && retries < 200,
+                    "{e}"
+                ),
+            }
+            retries += 1;
+        }
+    }
+    Ok(retries)
+}
