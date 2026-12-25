@@ -1,37 +1,85 @@
 # fts5-ducklake
 
-`lake-terms` indexes text in an existing DuckLake. The caller owns the database, transactions, live document view and final ranking. See [the design](DESIGN.md), [checklist](PLAN.md) and [local example](lake-terms/tests/local.rs).
+**SQLite FTS5 search for DuckLake, with an index that grows as you add rows.**
 
-`lake-commit` decides when to retry a commit, check it or give up, so a batch is stored once. It does no I/O: the caller acts on each step and reports back. The caller must store a batch ID with the rows; see [its contract](lake-commit/src/lib.rs) and [an example with DuckLake](lake-terms/tests/local.rs) (`race`).
+The index is ordinary DuckLake tables: Parquet files plus a catalog, local or on S3. Adding rows indexes only those rows. Text and index commit in one transaction, so they never disagree. There is no search server and no second database to sync.
 
-## Scoring
+- **Same results as FTS5:** same words, stems, phrases and BM25 scores, checked on 9.2 million hits.
+- **Small updates stay small:** adding 300 texts to an index of 733,863 took 0.11 s, before commit. Building that index took 101 s.
+- **Compact:** 245 MB for those 733,863 texts, including word positions for phrase search.
 
-Scores equal SQLite FTS5's BM25 (k1 1.2, b 0.75), with the sign flipped: higher is better. Tests check this. As in FTS5, a word found in half the documents or more counts for almost nothing.
+DuckDB 2.0.1 has its own [search extension](https://duckdb.org/docs/2.0/core_extensions/full_text_search.html), but its incremental mode fails on DuckLake tables: `DuckLake does not support indexes`. Without that mode, you rebuild the index after changes.
 
-Lance 15.0.0 gives such words some weight. nDCG@10 on TREC-COVID (50 topics, 1.0 is perfect):
+## See it work
 
-| Query | lake-terms = FTS5 | Lance |
-|---|---|---|
-| all words (AND) | 0.5752 | 0.5754 |
-| any word (OR) | 0.5917 | 0.6068 |
+Add a text and its index together:
 
-The OR gap may be noise: no significance test yet. The word weight is the likely cause, but untested; Lance also splits and stems words differently. Changing the weight would break the match with FTS5, so make it an option and measure it first.
+```rust
+// The text and its index commit together. Older rows are not indexed again.
+fn add(db: &mut Connection, index: &Index, text: &str) -> Result<()> {
+    let tx = db.transaction()?;
+    tx.execute_batch("DELETE FROM fresh")?;
+    tx.execute("INSERT INTO fresh VALUES (1, ?)", [text])?;
+    index.append(&tx, "fresh", "mapped")?;
+    tx.execute_batch(
+        "INSERT INTO lake.notes SELECT doc, len, text FROM mapped JOIN fresh USING (slot)",
+    )?;
+    Ok(tx.commit()?)
+}
+```
 
-## Local tests (Linux)
+[quickstart.rs](lake-terms/examples/quickstart.rs) adds two texts, searches, adds `Run, walrus, run!` and searches again:
 
-Requires Rust (2024 edition), a C compiler, DuckDB 2.0.1 shared library, and that version's `ducklake` and `sqlite` extensions already installed. To provision the extensions once, run `INSTALL ducklake; INSTALL sqlite;` with DuckDB 2.0.1. Tests load them without installing or accessing S3.
+```text
+"running"
+  The penguin runs to the café
+"running"
+  Run, walrus, run!
+  The penguin runs to the café
+"to the cafe"
+  The penguin runs to the café
+```
+
+The new row shows up at once and ranks first. `running` finds `runs` and `run`; `cafe` finds `café`.
+
+## What’s ported
+
+[`lake-terms`](lake-terms/README.md) is a Rust library. It uses SQLite FTS5 **in memory** to tokenize documents and queries with `porter unicode61`. It stores terms, counts and positions in DuckLake. DuckDB SQL matches phrases and computes FTS5’s BM25 over the currently visible documents. Scores have the opposite sign to SQLite’s `bm25()`: higher is better.
+
+This ports search behavior, not FTS5’s C implementation or on-disk format. You pass a query tree of words, phrases, prefixes, AND, OR and binary NOT. There’s no `MATCH` parser, `NEAR`, column filtering or snippet generator.
+
+[`lake-commit`](lake-commit/README.md) is an optional Rust state machine for racing writers and lost commit replies. It tells the caller when to retry a batch or check its ID. It does no I/O.
+
+## How close is it to FTS5?
+
+- On a [local index of 733,863 text blocks](DESIGN.md#evidence-and-limits-m-2026-12-25), 413 queries returned the same 9,173,559 hits as FTS5. Scores agreed within 4 × 10⁻¹⁵ after flipping the sign.
+- On [BEIR TREC-COVID](DESIGN.md#before-release-or-ranking-changes-are-the-top-results-useful), both returned the same documents in the same order, up to 100 per query. This held for all 50 topics with both AND and OR.
+
+Agreement with FTS5 is different from relevance. Here’s how the top ten results compared against human grades on those topics (nDCG@10, higher is better):
+
+| Query | lake-terms and FTS5 | Lance 15.0.0 |
+|---|---:|---:|
+| All words (AND) | 0.5752 | 0.5754 |
+| Any word (OR) | 0.5917 | 0.6068 |
+
+Lance scored higher on OR. The difference wasn’t tested for statistical significance.
+
+## What’s been tested remotely?
+
+On Cloudflare R2 in Eastern Europe, cold search medians ranged from **1.03–1.63 s** for encrypted DuckLake data and **1.12–1.69 s** for plaintext. This was public TREC-COVID text, six queries, five fresh processes per query. The **catalog was local**. [Experiment notes](PLAN.md#learned) include request counts and separate catalog fetch timings.
+
+The `pilake` integration isn’t built. A Durable Object catalog hasn’t been tested. The [S3 catalog commit design](DESIGN.md) is [on hold](PLAN.md).
+
+## Run locally (Linux)
+
+Install Rust with edition 2024 support, a C compiler and the DuckDB 2.0.1 shared library. In DuckDB 2.0.1 run `INSTALL ducklake; INSTALL sqlite;` once. Adjust the library path below. The tests use temporary local lakes, not S3.
 
 ```sh
 export DUCKDB_LIB_DIR="$HOME/.local/lib/duckdb-2.0.1"
 export LD_LIBRARY_PATH="$DUCKDB_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+cargo run --locked -p lake-terms --example quickstart
+cargo test --locked -p lake-terms --test local sqlite_merge
 cargo test --locked
 ```
 
-Fixture source: [SQLite 3.50.4](https://www.sqlite.org/2025/sqlite-src-3500400.zip), `ext/fts5/test/` (selected files disclaim copyright). `porter.tsv` is the `test_vocab` word/stem pairs from `fts5porter.test` then `fts5porter2.test`, in source order. `phrase.tsv` holds the three text columns from `fts5phrase.test` case 1.0. Rank examples follow `fts5rank.test` cases 1 and 2. The live-set changes and two-batch position fixture adapt `fts5delete.test` 1 and `fts5merge.test` 1.7. No Tcl needed. [lance.rs](lake-terms/tests/gate/lance.rs) adapts inputs from [Lance](https://github.com/lance-format/lance) under [Apache-2.0](lake-terms/tests/gate/LICENSE-lance); FTS5 still decides the right answer. No private data or TREC corpus belongs here.
-
-## Full-size checks
-
-- Many random edit histories (about 15 minutes): `cargo test --release --locked -- --include-ignored`
-- TREC-COVID, or your own data: `cargo run --release --example scale`. The top of [scale.rs](lake-terms/examples/scale.rs) lists the commands. For TREC-COVID, unzip the pinned archive from the design, `build` from its `corpus.jsonl` (`title || ' ' || text`, `slot` is the row number), then `trec`.
-
-Work happens in full-text copies of your data. Delete the directory afterwards.
+[`sqlite_merge`](lake-terms/tests/gate/updates.rs) appends two batches. After each commit and again after merging Parquet files, it compares terms, positions, lengths, hits and scores with a fresh SQLite FTS5 index. Only the reference index gets rebuilt. See the [local transaction examples](lake-terms/tests/local.rs) and [fixture sources and full-size checks](lake-terms/README.md#tests-and-fixtures).

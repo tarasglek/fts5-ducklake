@@ -58,6 +58,7 @@ If bucket-lake returns:
 
 ## Learned
 
+- 2026-12-25 — DuckDB 2.0.1's own `fts` has `incremental=1`. Works on DuckDB tables. On DuckLake: "DuckLake does not support indexes". Plain mode works there, needs rebuild after changes.
 - 2026-12-25 — Two DuckLake appends commit at once, both got ID 1 from `max(doc)+1`. SQLite catalog hides it (file lock). Now one-row counter, updated per append; format version 2.
 - 2026-12-25 — Lance test inputs, FTS5 as judge: Unicode marks, repeated words in phrases, late match, merge per row, 64 random nested queries. No bug found; 40 more seeds (2,560 queries) also same as FTS5. Planted bugs were caught.
 - 2026-12-25 — Real R2, TREC-COVID, bucket in Eastern Europe, 6 queries × 5, new process each. Cold median: lake-terms encrypted 1.03–1.63 s, plain 1.12–1.69 s, Lance top 100 1.61–2.26 s. Requests: 5–24, 7–31, 26–63. lake-terms used local catalog; fetching 150 KB takes 0.15–0.37 s more. Lance repeat in same process 0.06–0.08 s; lake-terms repeat in new process with cache_httpfs 0.28–0.61 s.
