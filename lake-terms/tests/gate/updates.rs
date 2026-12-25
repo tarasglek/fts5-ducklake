@@ -4,7 +4,9 @@ use anyhow::Result;
 use duckdb::{Connection, params};
 use lake_terms::Query;
 
-fn merge(db: &Connection) -> Result<()> {
+// Whether both tables had files to merge. A batch of texts without tokens adds no postings file.
+fn merge(db: &Connection) -> Result<bool> {
+    let mut merged = true;
     for table in ["docs", "body_posting"] {
         let count = || {
             db.query_row(
@@ -17,12 +19,14 @@ fn merge(db: &Connection) -> Result<()> {
         db.execute_batch(&format!(
             "CALL ducklake_merge_adjacent_files('l','{table}',max_file_size=>67108864)"
         ))?;
+        let after = count()?;
         assert!(
-            before > 1 && count()? < before,
-            "no files merged for {table}, started with {before}"
+            before == 1 || after < before,
+            "{table}: {before} files, {after} after merge"
         );
+        merged &= before > 1;
     }
-    Ok(())
+    Ok(merged)
 }
 
 // Adapt fts5merge 1.7: two segments with varying position counts, including empty rows.
@@ -40,7 +44,7 @@ fn sqlite_merge() -> Result<()> {
         rows.extend(batch);
         check(&db, &rows, &queries)?;
     }
-    merge(&db)?;
+    assert!(merge(&db)?);
     check(&db, &rows, &queries)
 }
 
@@ -66,7 +70,7 @@ fn sqlite_delete() -> Result<()> {
     rows.retain(|id, _| id % 2 == 1);
     rows.extend(batch);
     check(&db, &rows, &queries)?;
-    merge(&db)?;
+    assert!(merge(&db)?);
     check(&db, &rows, &queries)
 }
 
@@ -83,10 +87,25 @@ fn generations(db: &Connection) -> Result<()> {
 
 #[test]
 fn mixed_generations() -> Result<()> {
+    replay(0x808dec25, 32, false)
+}
+
+macro_rules! stress {
+    ($($name:ident: $seed:expr),*) => {$(
+        #[test]
+        #[ignore = "nightly differential stress"]
+        fn $name() -> Result<()> { replay($seed,404,true) }
+    )*}
+}
+stress!(stress_1:1,stress_2:17,stress_3:31,stress_4:89,stress_5:127,stress_6:211,stress_7:997,stress_8:65537);
+
+fn replay(initial: u64, steps: usize, stress: bool) -> Result<()> {
+    eprintln!("seed={initial} steps={steps}");
+    let mut merges = 0;
     let dir = tempfile::tempdir()?;
     let mut db = lake(&dir)?;
     generations(&db)?;
-    let mut seed = 0x808dec25_u64;
+    let mut seed = initial;
     let mut roll = |bound| {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
         (seed >> 32) as usize % bound
@@ -107,7 +126,7 @@ fn mixed_generations() -> Result<()> {
     ];
     let mut queries = phrases(&["walrus", "penguin", "x x", "alpha", "sshd_config.d"]);
     queries.push((Query::Prefix("be".into()), "be*".into()));
-    for step in 0..32 {
+    for step in 0..steps {
         let file = if step < 4 { 0 } else { roll(files.len()) };
         let rewrite = step == 1 || step == 2 || (step >= 4 && roll(3) == 0);
         let count = match step {
@@ -142,13 +161,29 @@ fn mixed_generations() -> Result<()> {
         tx.commit()?;
         let expected = files.iter().flat_map(|f| f.clone()).collect();
         check(&db, &expected, &queries)?;
-        if step % 8 == 7 {
-            merge(&db)?;
-            drop(db);
-            db = lake(&dir)?;
-            generations(&db)?;
+        if if stress {
+            step >= 3 && step % 2 == 1
+        } else {
+            step % 8 == 7
+        } {
+            merges += merge(&db)? as usize;
+            if stress {
+                db.execute_batch("CALL ducklake_merge_adjacent_files('l','blocks'); CALL ducklake_merge_adjacent_files('l','session')")?;
+            }
+            if !stress || step % 16 == 15 || step + 1 == steps {
+                drop(db);
+                db = lake(&dir)?;
+                generations(&db)?;
+            }
             check(&db, &expected, &queries)?;
         }
+        if stress && step % 50 == 49 {
+            eprintln!("seed={initial} passed {} steps", step + 1);
+        }
     }
+    assert!(
+        merges >= if stress { 150 } else { 4 },
+        "only {merges} merges"
+    );
     Ok(())
 }
