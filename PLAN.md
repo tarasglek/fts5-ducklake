@@ -11,8 +11,9 @@
 
 ## 2 · Prove search at scale
 
-- [ ] Nightly: many seeds × hundreds of edits. Same rows and scores after reopen and merge.
-- [ ] Before release: fetch TREC-COVID locally. Never commit corpus. Both metrics ≥ FTS5 within 1e-6.
+- [x] Nightly: 8 seeds × 404 edits. Same rows and scores after reopen and merge. 22 min.
+- [x] Before release: fetch TREC-COVID locally. Never commit corpus. Both metrics = FTS5 to 6 digits.
+- [x] Real lake copy, 732,551 blocks. 413 queries, 1.1M hits, all same as FTS5. Slowest search 0.62 s.
 
 ## 3 · bucket-lake
 
@@ -32,6 +33,10 @@
 
 ## Learned
 
+- 2026-12-25 — Feared phrases of common words slow. Measured: "in the" 0.51 s, 437 MB RAM. No fix needed.
+- 2026-12-25 — Parquet v2: postings 296 → 244 MB. Must set lake-wide; DuckLake refuses table options in creating transaction. bucket-lake job.
+- 2026-12-25 — Stress seed 1 went red: test demanded merge when batches had only `!!!`, no postings file. Test wrong, search right.
+- 2026-12-25 — Astra plan + review. Opus build.
 - 2026-12-25 — Pick latest generation from blocks: stale hit after empty rewrite. Use session rows. Passed 32 steps, four merges + reopens.
 - 2026-12-25 — Local DuckLake: format row and postings commit together. Rollback and reopen pass. All 23,561 SQLite stems match.
 - 2026-12-25 — Phrase BM25 matches fresh FTS5 on SQLite examples and overlap cases. Not yet real sessions.
