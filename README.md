@@ -55,14 +55,23 @@ This ports search behavior, not FTS5’s C implementation or on-disk format. You
 - On a [local index of 733,863 text blocks](DESIGN.md#evidence-and-limits-m-2026-12-25), 413 queries returned the same 9,173,559 hits as FTS5. Scores agreed within 4 × 10⁻¹⁵ after flipping the sign.
 - On [BEIR TREC-COVID](DESIGN.md#before-release-or-ranking-changes-are-the-top-results-useful), both returned the same documents in the same order, up to 100 per query. This held for all 50 topics with both AND and OR.
 
-Agreement with FTS5 is different from relevance. Here’s how the top ten results compared against human grades on those topics (nDCG@10, higher is better):
+## Compared with DuckDB’s search and Lance
 
-| Query | lake-terms and FTS5 | Lance 15.0.0 |
-|---|---:|---:|
-| All words (AND) | 0.5752 | 0.5754 |
-| Any word (OR) | 0.5917 | 0.6068 |
+TREC-COVID: 171,332 papers, 50 topics graded by people, one local machine. Ranking is nDCG@10; 1.0 is perfect. DuckDB 2.0.1 and Lance 15.0.0 are set to index the same kind of words as FTS5: stemmed, with digits and common words.
 
-Lance scored higher on OR. The difference wasn’t tested for statistical significance.
+| | lake-terms | DuckDB `fts` | Lance |
+|---|---:|---:|---:|
+| Ranking, all words (AND) | 0.575 | 0.576 | 0.576 |
+| Ranking, any word (OR) | 0.592 | 0.603 | 0.602–0.607 |
+| Index size with phrase search | 66 MB | no phrase search | 75 MB |
+| Index size without | 25 MB (not offered) | 72 MB; 28 MB as Parquet | 38 MB |
+| Grows with new rows in DuckLake | yes | no | own table format |
+
+**Ranking is a tie.** No difference is statistically significant (paired tests, p ≥ 0.2), though 50 topics can’t rule out small ones. Lance’s OR score changed a little with each index build.
+
+By default, DuckDB skips digits and common words: `covid-19` becomes `covid`. That makes its index smaller (42 MB, or 19 MB as Parquet) and ranks as well here: 0.581 AND, 0.603 OR. But you can’t search for numbers.
+
+DuckDB’s and Lance’s sizes are for their own files. “As Parquet” is our export of DuckDB’s index tables, for a fair comparison. Lance was fastest in this local test: 2–3 ms per query, against 47–93 ms for DuckDB. `lake-terms` wasn’t timed in the same test. Rerun it with [engines.py](bench/engines.py).
 
 ## What’s been tested remotely?
 
