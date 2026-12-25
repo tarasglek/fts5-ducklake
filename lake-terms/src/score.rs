@@ -1,4 +1,4 @@
-use super::{Index, ident, tokenizer};
+use super::{Index, ident, term, tokenizer};
 use anyhow::Result;
 use duckdb::{Connection, params_from_iter};
 
@@ -61,7 +61,7 @@ impl Index {
         )?;
         let mut q = fts.prepare("SELECT term FROM vocab ORDER BY offset")?;
         let mut slots = Vec::new();
-        for token in q.query_map([], |r| r.get::<_, String>(0))? {
+        for token in q.query_map([], |r| Ok(term(r.get_ref(0)?.as_bytes()?).into_owned()))? {
             terms.push(token?);
             slots.push(format!("${}", terms.len()));
         }

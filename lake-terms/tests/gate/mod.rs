@@ -21,7 +21,7 @@ pub fn insert(db: &mut Connection, rows: &Rows) -> Result<()> {
     Ok(tx.commit()?)
 }
 
-pub fn check(db: &Connection, rows: &Rows, queries: &[(Query, String)]) -> Result<()> {
+fn oracle(rows: &Rows) -> Result<rusqlite::Connection> {
     let mut fts = rusqlite::Connection::open_in_memory()?;
     fts.execute_batch(
         "CREATE VIRTUAL TABLE word USING fts5(t, tokenize='porter unicode61');
@@ -35,6 +35,39 @@ pub fn check(db: &Connection, rows: &Rows, queries: &[(Query, String)]) -> Resul
         )?;
     }
     tx.commit()?;
+    Ok(fts)
+}
+
+fn same_hits(db: &Connection, fts: &rusqlite::Connection, query: &Query, expr: &str) -> Result<()> {
+    index()?.score(db, query, "hits")?;
+    let mut q =
+        fts.prepare("SELECT rowid,-bm25(word) FROM word WHERE word MATCH ? ORDER BY rowid")?;
+    let want = q
+        .query_map([expr], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut q =
+        db.prepare("SELECT source,bm25 FROM hits LEFT JOIN live USING(doc) ORDER BY source")?;
+    let got = q
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)))?
+        .collect::<duckdb::Result<Vec<_>>>()?;
+    assert_eq!(got.len(), want.len(), "{expr}");
+    for ((id, score), (key, value)) in got.iter().zip(&want) {
+        assert_eq!(id, key, "{expr}");
+        assert!(
+            (score - value).abs() <= 1e-12 + 1e-12 * value.abs(),
+            "{expr} source {key}: got {score}, expected {value}"
+        );
+    }
+    Ok(())
+}
+
+/// Only hits and scores: SQLite's own vocabulary is not text for a word cut inside a character.
+pub fn check_hits(db: &Connection, rows: &Rows, query: &Query, expr: &str) -> Result<()> {
+    same_hits(db, &oracle(rows)?, query, expr)
+}
+
+pub fn check(db: &Connection, rows: &Rows, queries: &[(Query, String)]) -> Result<()> {
+    let fts = oracle(rows)?;
     let mut q = fts.prepare("SELECT doc,term,offset FROM vocab ORDER BY doc,term,offset")?;
     let expected = q
         .query_map([], |r| {
@@ -76,25 +109,7 @@ pub fn check(db: &Connection, rows: &Rows, queries: &[(Query, String)]) -> Resul
     }
     assert_eq!(actual, expected);
     for (query, expr) in queries {
-        index()?.score(db, query, "hits")?;
-        let mut q =
-            fts.prepare("SELECT rowid,-bm25(word) FROM word WHERE word MATCH ? ORDER BY rowid")?;
-        let want = q
-            .query_map([expr], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut q =
-            db.prepare("SELECT source,bm25 FROM hits LEFT JOIN live USING(doc) ORDER BY source")?;
-        let got = q
-            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)))?
-            .collect::<duckdb::Result<Vec<_>>>()?;
-        assert_eq!(got.len(), want.len(), "{expr}");
-        for ((id, score), (key, value)) in got.iter().zip(&want) {
-            assert_eq!(id, key, "{expr}");
-            assert!(
-                (score - value).abs() <= 1e-12 + 1e-12 * value.abs(),
-                "{expr} source {key}: got {score}, expected {value}"
-            );
-        }
+        same_hits(db, &fts, query, expr)?;
     }
     Ok(())
 }

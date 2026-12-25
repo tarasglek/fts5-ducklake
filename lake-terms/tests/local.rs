@@ -103,3 +103,70 @@ fn reject_bad_names_projection_drift_and_duplicate_slots() -> Result<()> {
     assert!(append(&tx).is_err());
     Ok(())
 }
+
+// FTS5 cuts a word at 32768 bytes, here inside a three-byte character.
+#[test]
+fn huge_word_cut_inside_a_character() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = lake(&dir)?;
+    let long = "漢".repeat(10923);
+    let other = format!("{}漣", "漢".repeat(10922));
+    let rows = [(1, &long), (2, &other), (3, &"漢字".to_string())]
+        .map(|(i, s)| (i, s.clone()))
+        .into();
+    gate::insert(&mut db, &rows)?;
+    let mut queries = gate::phrases(&[&long, &other, "漢字"]);
+    queries.push((lake_terms::Query::Prefix("漢".into()), "\"漢\"*".into()));
+    queries.push((
+        lake_terms::Query::Prefix(long.clone()),
+        format!("\"{long}\"*"),
+    ));
+    for (query, expr) in &queries {
+        gate::check_hits(&db, &rows, query, expr)?;
+    }
+    Ok(())
+}
+
+// Forgetting to store the mapped docs would give the next batch the same IDs.
+#[test]
+fn append_requires_the_last_batch_in_docs() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = lake(&dir)?;
+    let tx = db.transaction()?;
+    tx.execute_batch("INSERT INTO fresh VALUES(1,'walrus')")?;
+    index()?.append(&tx, "fresh", "mapped")?;
+    let error = index()?.append(&tx, "fresh", "mapped").unwrap_err();
+    assert!(error.to_string().contains("not in"), "{error}");
+    tx.rollback()?;
+    // A rollback forgets the batch too.
+    let tx = db.transaction()?;
+    tx.execute_batch("INSERT INTO fresh VALUES(1,'walrus')")?;
+    append(&tx)?;
+    tx.execute_batch("INSERT INTO fresh VALUES(2,'penguin')")?;
+    append(&tx)?;
+    tx.commit()?;
+    for (input, output) in [
+        ("fresh", "fresh"),
+        ("fresh", "_lt_batch"),
+        ("_lt_x", "mapped"),
+    ] {
+        let tx = db.transaction()?;
+        assert!(index()?.append(&tx, input, output).is_err());
+        tx.rollback()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn catalog_may_be_attached_under_another_name() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    drop(lake(&dir)?);
+    let db = lake(&tempfile::tempdir()?)?;
+    let path = dir.path().display();
+    db.execute_batch(&format!(
+        "ATTACH 'ducklake:sqlite:{path}/catalog.db' AS other;
+        CREATE TEMP VIEW live2 AS FROM other.docs"
+    ))?;
+    let index = Index::new("body", "other.docs", "live2", 1)?;
+    index.score(&db, &lake_terms::Query::Phrase("x".into()), "hits")
+}

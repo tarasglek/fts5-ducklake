@@ -4,14 +4,15 @@
 //! scale append DIR N                re-append the first N texts, roll back, print time
 //! scale query DIR KIND TEXT...      one search, as a new process would do it
 //! scale compare DIR FILE            each `KIND<tab>TEXT...` line: same hits and scores as FTS5
-//! scale sample DIR N                N terms and N phrases from the data, for `compare`
+//! scale sample DIR N OUT            N words and N phrases from the data, for `compare`
 //! scale trec DIR DATA               nDCG@10 and recall@100 of both engines, AND and OR
 //!
-//! KIND is phrase, prefix, and, or. Setup SQL goes in SCALE_SETUP.
+//! KIND is phrase, prefix, and, or. Setup SQL goes in SCALE_SETUP, trusted.
+//! DIR and OUT hold readable text of the data. Delete them afterwards.
 use anyhow::{Context, Result, bail, ensure};
 use duckdb::{Connection, params};
 use lake_terms::{Index, Query};
-use std::{fs, path::Path, time::Instant};
+use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, path::Path, time::Instant};
 
 fn index() -> Result<Index> {
     Index::new("body", "l.docs", "live", 1)

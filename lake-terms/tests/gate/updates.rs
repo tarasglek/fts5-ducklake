@@ -4,9 +4,10 @@ use anyhow::Result;
 use duckdb::{Connection, params};
 use lake_terms::Query;
 
-// Whether both tables had files to merge. A batch of texts without tokens adds no postings file.
+// Every batch adds a docs file. One of texts without tokens adds no postings file: then there may be
+// nothing to merge. Returns whether postings merged. Hidden rows must survive too.
 fn merge(db: &Connection) -> Result<bool> {
-    let mut merged = true;
+    let mut merged = false;
     for table in ["docs", "body_posting"] {
         let count = || {
             db.query_row(
@@ -15,16 +16,24 @@ fn merge(db: &Connection) -> Result<bool> {
                 |r| r.get::<_, i64>(0),
             )
         };
-        let before = count()?;
+        let content = || {
+            db.query_row(
+                &format!("SELECT count(*), sum(hash(t)) FROM l.{table} t"),
+                [],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i128>>(1)?)),
+            )
+        };
+        let (before, rows) = (count()?, content()?);
         db.execute_batch(&format!(
             "CALL ducklake_merge_adjacent_files('l','{table}',max_file_size=>67108864)"
         ))?;
         let after = count()?;
         assert!(
-            before == 1 || after < before,
+            after < before || (table == "body_posting" && before <= 1 && after == before),
             "{table}: {before} files, {after} after merge"
         );
-        merged &= before > 1;
+        assert_eq!(content()?, rows, "{table}");
+        merged = after < before;
     }
     Ok(merged)
 }

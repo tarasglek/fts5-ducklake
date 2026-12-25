@@ -3,6 +3,7 @@
 use anyhow::{Result, ensure};
 use duckdb::{Connection, Transaction, params};
 use rusqlite::Connection as Sqlite;
+use std::borrow::Cow;
 
 // Increment on changes to normalization, tokenizer or position encoding.
 const FORMAT: i32 = 1;
@@ -25,12 +26,29 @@ fn tokenizer() -> Result<Sqlite> {
     Ok(db)
 }
 
+/// FTS5 cuts a word at 32768 bytes, maybe inside a character, and DuckDB stores only valid text.
+/// Keep the rest as hex after U+FFFD, which never occurs in a word, so equality and prefixes still hold.
+fn term(bytes: &[u8]) -> Cow<'_, str> {
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            let (text, cut) = bytes.split_at(e.valid_up_to());
+            let hex: String = cut.iter().map(|b| format!("{b:02x}")).collect();
+            format!("{}\u{fffd}{hex}", String::from_utf8_lossy(text)).into()
+        }
+    }
+}
+
 /// One index in an attached lake's main schema. Use one connection per operation.
 pub struct Index {
     docs: String,
     live: String,
     posting: String,
     format: String,
+    /// Without the catalog, which may be attached under another name.
+    docs_name: String,
+    /// Temp table with the IDs of this connection's last batch.
+    last: String,
     projection: u32,
 }
 
@@ -46,12 +64,15 @@ impl Index {
             .split_once('.')
             .ok_or_else(|| anyhow::anyhow!("expected catalog.table"))?;
         ident(name)?;
-        let catalog = ident(catalog)?;
+        let last = format!("\"_lt_last_{catalog}_{name}\"");
+        let (catalog, docs_name) = (ident(catalog)?, ident(table)?);
         Ok(Self {
-            docs: format!("{catalog}.{}", ident(table)?),
+            docs: format!("{catalog}.{docs_name}"),
             live: format!("temp.main.{}", ident(live)?),
             posting: format!("{catalog}.\"{name}_posting\""),
             format: format!("{catalog}.\"{name}_format\""),
+            docs_name,
+            last,
             projection,
         })
     }
@@ -62,10 +83,11 @@ impl Index {
             self.format
         );
         ensure!(
-            db.query_row(&sql, params![FORMAT, self.projection, &self.docs], |r| r
-                .get::<_, bool>(
-                0
-            ))?,
+            db.query_row(
+                &sql,
+                params![FORMAT, self.projection, &self.docs_name],
+                |r| r.get::<_, bool>(0)
+            )?,
             "index format or projection changed; rebuild required"
         );
         Ok(())
@@ -91,7 +113,7 @@ impl Index {
             ))?;
             tx.execute(
                 &format!("INSERT INTO {format} VALUES (?,?,?)"),
-                params![FORMAT, self.projection, &self.docs],
+                params![FORMAT, self.projection, &self.docs_name],
             )?;
         }
         tx.prepare(&format!("SELECT doc,len FROM {} LIMIT 0", self.live))?;
@@ -99,13 +121,30 @@ impl Index {
     }
 
     /// Read temp `(slot BIGINT, text VARCHAR)`, producing temp `(slot, doc, len)`.
-    /// Insert all mapped rows in `all_docs` before the next append or commit.
+    /// Insert all mapped rows in `all_docs` before the next append or commit; append checks the
+    /// last batch of this connection. Table names starting with `_lt_` are reserved.
     /// Roll back the caller's transaction on any error. Never delete old IDs.
     pub fn append(&self, tx: &Transaction<'_>, texts: &str, mapped: &str) -> Result<()> {
         self.validate(tx)?;
+        ensure!(
+            texts != mapped && !texts.starts_with("_lt_") && !mapped.starts_with("_lt_"),
+            "bad temp table names: {texts:?}, {mapped:?}"
+        );
         let input = format!("temp.main.{}", ident(texts)?);
         let output = ident(mapped)?;
-        let (docs, posting) = (&self.docs, &self.posting);
+        let (docs, posting, last) = (&self.docs, &self.posting, &self.last);
+        tx.execute_batch(&format!(
+            "CREATE TEMP TABLE IF NOT EXISTS {last}(low BIGINT, high BIGINT)"
+        ))?;
+        // Unstored IDs would be given out again, and old words would find the new text.
+        ensure!(
+            tx.query_row(
+                &format!("SELECT coalesce(bool_and((SELECT count(*) FROM {docs} WHERE doc BETWEEN low AND high) = high-low+1), true) FROM {last}"),
+                [],
+                |r| r.get::<_, bool>(0)
+            )?,
+            "last batch is not in {docs}; roll back"
+        );
         ensure!(
             tx.query_row(
                 &format!("SELECT count(*)=count(DISTINCT slot) FROM {input}"),
@@ -141,7 +180,7 @@ impl Index {
             let mut rows = q.query([])?;
             while let Some(r) = rows.next()? {
                 out.append_row(params![
-                    r.get_ref(0)?.as_str()?,
+                    term(r.get_ref(0)?.as_bytes()?),
                     r.get::<_, i64>(1)?,
                     r.get::<_, i32>(2)?
                 ])?;
@@ -155,6 +194,7 @@ impl Index {
             ) GROUP BY term,doc ORDER BY term,doc;
             CREATE OR REPLACE TEMP TABLE {output} AS
                 SELECT slot,doc,count(p) AS len FROM _lt_batch LEFT JOIN _lt_tokens USING(doc) GROUP BY slot,doc;
+            CREATE OR REPLACE TEMP TABLE {last} AS SELECT min(doc) AS low, max(doc) AS high FROM _lt_batch;
             DROP TABLE _lt_tokens; DROP TABLE _lt_batch"))?;
         Ok(())
     }
