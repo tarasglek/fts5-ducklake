@@ -6,7 +6,7 @@ use lake_terms::Query;
 
 // Every batch adds a docs file. One of texts without tokens adds no postings file: then there may be
 // nothing to merge. Returns whether postings merged. Hidden rows must survive too.
-fn merge(db: &Connection) -> Result<bool> {
+pub fn merge(db: &Connection) -> Result<bool> {
     let mut merged = false;
     for table in ["docs", "body_posting"] {
         let count = || {

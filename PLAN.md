@@ -30,6 +30,7 @@
 - [ ] Pin local **versitygw** (same as prototype), disposable loopback bucket behind fault proxy. Prove real simultaneous `If-None-Match: *` and same-ETag `If-Match` PUTs: exactly one winner, stale write rejected, GET returns winner bytes + tag. Repeat. Reject backend if it ignores conditions; no HEAD-then-PUT fallback.
 - [ ] Force missing head, denied access, missing ETag, wrong recipient, truncated ciphertext, network down. Fail closed; no implicit init or plaintext leftovers. Initialize only by explicit command.
 - [ ] Add receipt + bounded replay. Drop request before PUT; drop response after successful PUT; let B commit above A before A checks. Same head → retry identical PUT; receipt → success once; loser → rebuild on winner; unresolved → unknown. Force 409/412, 5xx and retry exhaustion.
+- [ ] Copy Lance's commit cases (`rust/lance/src/io/commit/tests.rs`, `AmbiguousCommitHandler`) beyond the line above: first create lands but reports conflict → success; landed commit briefly reads as missing → retry the check; check itself fails → unknown, delete nothing; same batch sent twice at once → stored once; needed history gone → refuse, no blind retry. 10 writers at once → every row once (`s3_test.rs`).
 - [ ] Attach encrypted DuckLake via httpfs. One table + metadata row, separate private transactions. Fresh uncached readback before publish. Kill after data upload, each private commit, checkpoint and PUT. Reader sees old or whole new state, never half. Scan objects/scratch for sentinel.
 - [ ] Race three writers with frozen input and lake-terms. Remove source mid-retry. Verify exact rows once, unique IDs, FTS5 parity. Corrupt/evict optional cache, mismatch ETag and bytes, restart after spill. Same answer or loud failure.
 - [ ] Merge by same CAS. Pause writer/cleaner across grace, skew clocks, keep old reader. Dry-run only; protect retained catalogs and delete files. Independent review and real R2 conditional-write check before rollout.
@@ -45,6 +46,7 @@
 
 ## Learned
 
+- 2026-12-25 — Lance test inputs, FTS5 as judge: Unicode marks, repeated words in phrases, late match, merge per row, 64 random nested queries. No bug found; 40 more seeds (2,560 queries) also same as FTS5. Planted bugs were caught.
 - 2026-12-25 — Real R2, TREC-COVID, bucket in Eastern Europe, 6 queries × 5, new process each. Cold median: lake-terms encrypted 1.03–1.63 s, plain 1.12–1.69 s, Lance top 100 1.61–2.26 s. Requests: 5–24, 7–31, 26–63. lake-terms used local catalog; fetching 150 KB takes 0.15–0.37 s more. Lance repeat in same process 0.06–0.08 s; lake-terms repeat in new process with cache_httpfs 0.28–0.61 s.
 - 2026-12-25 — DuckLake encryption costs nothing seen: postings 65.3 MB (plain 65.9), not slower.
 - 2026-12-25 — R2 conditional PUT: 30 creates + 30 replaces, 8 at once: always one winner, stale write 412. 150 KB PUT median 0.17 s.
