@@ -12,4 +12,4 @@ export LD_LIBRARY_PATH="$DUCKDB_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 cargo test --locked
 ```
 
-Fixture source: [SQLite 3.50.4](https://www.sqlite.org/2025/sqlite-src-3500400.zip), `ext/fts5/test/` (selected files disclaim copyright). `porter.tsv` is the `test_vocab` word/stem pairs from `fts5porter.test` then `fts5porter2.test`, in source order. `phrase.tsv` holds the three text columns from `fts5phrase.test` case 1.0. Rank examples follow `fts5rank.test` cases 1 and 2. No Tcl needed. No private data or TREC corpus belongs here.
+Fixture source: [SQLite 3.50.4](https://www.sqlite.org/2025/sqlite-src-3500400.zip), `ext/fts5/test/` (selected files disclaim copyright). `porter.tsv` is the `test_vocab` word/stem pairs from `fts5porter.test` then `fts5porter2.test`, in source order. `phrase.tsv` holds the three text columns from `fts5phrase.test` case 1.0. Rank examples follow `fts5rank.test` cases 1 and 2. The live-set changes and two-batch position fixture adapt `fts5delete.test` 1 and `fts5merge.test` 1.7. No Tcl needed. No private data or TREC corpus belongs here.

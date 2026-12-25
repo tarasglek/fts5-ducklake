@@ -4,6 +4,7 @@ use anyhow::Result;
 use duckdb::{Connection, params};
 use lake_terms::Query;
 use std::collections::BTreeMap;
+mod updates;
 
 pub type Rows = BTreeMap<i64, String>;
 

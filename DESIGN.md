@@ -233,7 +233,10 @@ selected files disclaim copyright; Tcl with SQL and literal examples. **M** 14.4
   Compare live `(source,term,offset)` against `fts5vocab(instance)`, lengths including zeros, all
   hit IDs and `Index::score` against `-bm25` (absolute error ≤ 1e-12 + 1e-12 × |reference|).
   No missing, extra or duplicate hits. Use source order for ties. The consumer tests snippets and rejected syntax.
-- Run a fixed seed on every change; nightly run many seeds, hundreds of appends, rewrites and merges.
+- **M** Local DuckLake 2.0.1: `cargo test --locked` passed 32 mixed steps, including a rewrite to
+  no searchable blocks and four physical merge/reopen cycles. The `max(gen)`-from-blocks variant
+  failed by retaining the previous hit. The session-based view passed.
+- **R** Run a fixed seed on every change; nightly run many seeds, hundreds of appends, rewrites and merges.
   Rebuild the reference after each step. Include repeated and overlapping phrases, empty generations,
   forks, partial lines and retries. Freeze time. Public suites don't test Pi's generations or ranking.
 

@@ -7,7 +7,7 @@
 - [x] Append blocks. SQLite stems, positions, lengths match. Rollback clean. Wrong version refused.
 - [x] Score words + phrases. Same IDs and BM25 as FTS5. Count overlaps, repeats, zero-token docs.
 - [x] Combine queries. AND, OR, NOT, prefix match FTS5, including scores.
-- [ ] Rewrite + merge. Fixed seed, fresh FTS5 after each step. No stale hits. Run every change.
+- [x] Rewrite + merge. Fixed seed, fresh FTS5 after each step. No stale hits. Run `cargo test --locked` every change.
 
 ## 2 · Prove search at scale
 
@@ -32,6 +32,7 @@
 
 ## Learned
 
+- 2026-12-25 — Pick latest generation from blocks: stale hit after empty rewrite. Use session rows. Passed 32 steps, four merges + reopens.
 - 2026-12-25 — Local DuckLake: format row and postings commit together. Rollback and reopen pass. All 23,561 SQLite stems match.
 - 2026-12-25 — Phrase BM25 matches fresh FTS5 on SQLite examples and overlap cases. Not yet real sessions.
 - 2026-12-25 — Delete highest doc, reuse ID: old words hit new text. Allocate above all docs, never live view.
