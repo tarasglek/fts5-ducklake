@@ -2,6 +2,19 @@
 
 `lake-terms` indexes text in an existing DuckLake. The caller owns the database, transactions, live document view and final ranking. See [the design](DESIGN.md), [checklist](PLAN.md) and [local example](lake-terms/tests/local.rs).
 
+## Scoring
+
+Scores equal SQLite FTS5's BM25 (k1 1.2, b 0.75), with the sign flipped: higher is better. Tests check this. As in FTS5, a word found in half the documents or more counts for almost nothing.
+
+Lance 15.0.0 gives such words some weight. nDCG@10 on TREC-COVID (50 topics, 1.0 is perfect):
+
+| Query | lake-terms = FTS5 | Lance |
+|---|---|---|
+| all words (AND) | 0.5752 | 0.5754 |
+| any word (OR) | 0.5917 | 0.6068 |
+
+The OR gap may be noise: no significance test yet. The word weight is the likely cause, but untested; Lance also splits and stems words differently. Changing the weight would break the match with FTS5, so make it an option and measure it first.
+
 ## Local tests (Linux)
 
 Requires Rust (2024 edition), a C compiler, DuckDB 2.0.1 shared library, and that version's `ducklake` and `sqlite` extensions already installed. To provision the extensions once, run `INSTALL ducklake; INSTALL sqlite;` with DuckDB 2.0.1. Tests load them without installing or accessing S3.
