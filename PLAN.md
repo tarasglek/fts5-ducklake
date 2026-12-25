@@ -16,6 +16,12 @@
 - [x] Real lake copy, 733,863 blocks. 413 queries, 9.2M hits, all same as FTS5. Slowest timed search 0.73 s.
 - [ ] Speed with many old hidden generations + long queries. Profile before fixing.
 
+## 2b · Lance instead? Decide before bucket-lake
+
+- [ ] User: is R2's own encryption enough, or must files be encrypted before upload?
+- [ ] Lance on real lake copy: size, search, paths, prefix, bytes read at 40 ms per request.
+- [ ] Astra review: Lance or DuckLake + lake-terms.
+
 ## 3 · bucket-lake
 
 - [ ] Before publish: every posting has its doc, every doc once. Refuse commit otherwise.
@@ -38,6 +44,8 @@
 
 ## Learned
 
+- 2026-12-25 — Lance 15.0.0 has own BM25 index on S3. TREC-COVID, local versitygw: index 75 MB with positions (ours 66), build 5 s, cold search 3–6 MB in 23–59 reads. nDCG@10 AND 0.5754, OR 0.6068 (FTS5 0.5752, 0.5917). Rewrite leaves no stale hit. 3 writers × 20 appends, 60 rows, 0 errors. No encryption before upload found; `BackendWrapper` may be the place for it. Not tested: real data, R2, prefix.
+- 2026-12-25 — Real postings 245 MB. Tried grouping (277), DuckDB file (462), Vortex (411): all bigger. Positions = 60%, near their limit.
 - 2026-12-25 — Review found: word cut at 32768 bytes inside a character blocked whole batch. Keep rest as hex. Test was red, now green.
 - 2026-12-25 — Review found: forget to store docs, or store one twice → IDs reused. Append refuses on same connection only; after reopen, not seen. Catalog may change name.
 - 2026-12-25 — Review found: relevance check passed on wrong data (0 = 0). Now checks data, expected numbers, order.
