@@ -1,7 +1,7 @@
 //! Full-size checks against plain FTS5. Prints numbers and line numbers, never text.
 //!
 //! scale build DIR SQL_FILE [BATCH]  index rows of `(slot BIGINT, text VARCHAR)`, build DIR/fts.db
-//! scale append DIR N                re-append the first N texts, roll back, print time
+//! scale append DIR N [commit]       re-append the first N texts, print time; rolls back without `commit`
 //! scale query DIR KIND TEXT...      one search, as a new process would do it
 //! scale compare DIR FILE            each `KIND<tab>TEXT...` line: same hits and scores as FTS5
 //! scale sample DIR N OUT            N words and N phrases from the data, for `compare`
@@ -254,7 +254,7 @@ fn sample(dir: &str, n: i64, out: &str) -> Result<()> {
     Ok(())
 }
 
-fn append(dir: &str, n: i64) -> Result<()> {
+fn append(dir: &str, n: i64, commit: bool) -> Result<()> {
     let mut db = lake(dir, false)?;
     db.execute_batch(&format!(
         "CREATE TEMP TABLE fresh AS SELECT slot,text FROM '{dir}/texts.parquet' WHERE slot<={n}"
@@ -263,9 +263,14 @@ fn append(dir: &str, n: i64) -> Result<()> {
     let tx = db.transaction()?;
     index()?.append(&tx, "fresh", "mapped")?;
     tx.execute_batch("INSERT INTO l.docs SELECT doc,len,slot FROM mapped")?;
-    tx.rollback()?;
+    if commit {
+        tx.commit()?;
+    } else {
+        tx.rollback()?;
+    }
     println!(
-        "append {n}, not committed: {:.2}s peak {} MB",
+        "append {n}, {}: {:.2}s peak {} MB",
+        if commit { "committed" } else { "rolled back" },
         start.elapsed().as_secs_f64(),
         peak_mb()?
     );
@@ -301,6 +306,7 @@ fn trec(dir: &str, data: &str) -> Result<()> {
     for (kind, expected) in [("and", (0.575186, 0.092143)), ("or", (0.591748, 0.111188))] {
         let mut orders = vec![];
         for ours in [false, true] {
+            let mut took = vec![];
             db.execute_batch("DELETE FROM ranked")?;
             for (id, text) in &topics {
                 let mut parts = vec![kind.to_string()];
@@ -310,20 +316,27 @@ fn trec(dir: &str, data: &str) -> Result<()> {
                         .map(str::to_string),
                 );
                 let (query, expr) = parse(&parts)?;
+                let start = Instant::now();
                 if ours {
                     index()?.score(&db, &query, "hits")?;
                     db.execute("INSERT INTO ranked SELECT ?, source, row_number() OVER (ORDER BY bm25 DESC, source) AS r
                         FROM hits JOIN live USING(doc) QUALIFY r <= 100", [id])?;
+                    took.push(start.elapsed().as_millis());
                 } else {
                     let mut q = fts.prepare_cached("SELECT rowid FROM word WHERE word MATCH ? ORDER BY bm25(word), rowid LIMIT 100")?;
-                    for (i, slot) in q.query_map([expr], |r| r.get::<_, i64>(0))?.enumerate() {
+                    let found = q
+                        .query_map([expr], |r| r.get::<_, i64>(0))?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    took.push(start.elapsed().as_millis());
+                    for (i, slot) in found.into_iter().enumerate() {
                         db.execute(
                             "INSERT INTO ranked VALUES (?,?,?)",
-                            params![id, slot?, i as i64 + 1],
+                            params![id, slot, i as i64 + 1],
                         )?;
                     }
                 }
             }
+            took.sort();
             let (ndcg, recall): (f64, f64) = db.query_row("
                 WITH ideal AS (SELECT q, sum(g/log2(r+1)) FILTER (r<=10) AS best, count(*) FILTER (g>0) AS good
                     FROM (SELECT *, row_number() OVER (PARTITION BY q ORDER BY g DESC) AS r FROM rel) GROUP BY q),
@@ -332,8 +345,10 @@ fn trec(dir: &str, data: &str) -> Result<()> {
                 SELECT avg(coalesce(gain,0)/best), avg(coalesce(found,0)/good) FROM ideal LEFT JOIN got USING(q)",
                 [], |r| Ok((r.get(0)?, r.get(1)?)))?;
             println!(
-                "{kind} {} nDCG@10 {ndcg:.6} recall@100 {recall:.6}",
-                if ours { "lake-terms" } else { "FTS5" }
+                "{kind} {} nDCG@10 {ndcg:.6} recall@100 {recall:.6} median {} ms, max {} ms",
+                if ours { "lake-terms" } else { "FTS5" },
+                took[took.len() / 2],
+                took[took.len() - 1]
             );
             ensure!(
                 (ndcg - expected.0).abs() < 1e-6 && (recall - expected.1).abs() < 1e-6,
@@ -359,7 +374,8 @@ fn main() -> Result<()> {
     {
         ["build", dir, sql] => build(dir, &fs::read_to_string(sql)?, 20000),
         ["build", dir, sql, batch] => build(dir, &fs::read_to_string(sql)?, batch.parse()?),
-        ["append", dir, n] => append(dir, n.parse()?),
+        ["append", dir, n] => append(dir, n.parse()?, false),
+        ["append", dir, n, "commit"] => append(dir, n.parse()?, true),
         ["query", dir, ..] => query(dir, &args[2..]),
         ["compare", dir, file] => compare(dir, file),
         ["sample", dir, n, out] => sample(dir, n.parse()?, out),

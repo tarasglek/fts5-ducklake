@@ -58,6 +58,7 @@ If bucket-lake returns:
 
 ## Learned
 
+- 2026-12-25 — Speed, TREC-COVID, local, warm, median of 50 topics AND/OR: ours 82–101/102–107 ms, DuckDB `fts` 62/76, Lance 4/3, FTS5 3–4/26–38. Add 300 with commit: ours 0.2–0.5 s, DuckDB 0.35, Lance 0.07. Machine busy (load 7–12); DuckDB and Lance near their quiet times.
 - 2026-12-25 — DuckDB `fts` vs Lance vs ours, TREC-COVID (`bench/engines.py`). nDCG@10 AND/OR: ours 0.575/0.592, DuckDB 0.576/0.603 (defaults 0.581/0.603), Lance 0.576/0.602 (0.602–0.607 across builds). All p ≥ 0.2: tie. Size: ours 66 MB, 25 without positions; Lance 75/38; DuckDB 72, 28 as Parquet, no positions so no phrases. Positions are 60% of our index. Adding 300 rows with commit: DuckDB 0.3–0.5 s, Lance 0.05 s; ours not timed with commit.
 - 2026-12-25 — DuckDB 2.0.1's own `fts` has `incremental=1`. Works on DuckDB tables. On DuckLake: "DuckLake does not support indexes". Plain mode works there, needs rebuild after changes.
 - 2026-12-25 — Two DuckLake appends commit at once, both got ID 1 from `max(doc)+1`. SQLite catalog hides it (file lock). Now one-row counter, updated per append; format version 2.

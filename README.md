@@ -71,7 +71,18 @@ TREC-COVID: 171,332 papers, 50 topics graded by people, one local machine. Ranki
 
 By default, DuckDB skips digits and common words: `covid-19` becomes `covid`. That makes its index smaller (42 MB, or 19 MB as Parquet) and ranks as well here: 0.581 AND, 0.603 OR. But you can’t search for numbers.
 
-DuckDB’s and Lance’s sizes are for their own files. “As Parquet” is our export of DuckDB’s index tables, for a fair comparison. Lance was fastest in this local test: 2–3 ms per query, against 47–93 ms for DuckDB. `lake-terms` wasn’t timed in the same test. Rerun it with [engines.py](bench/engines.py).
+DuckDB’s and Lance’s sizes are for their own files. “As Parquet” is our export of DuckDB’s index tables, for a fair comparison. Rerun it with [engines.py](bench/engines.py); `lake-terms` times come from [scale.rs](lake-terms/examples/scale.rs).
+
+Speed on a local disk, top 100, one process, run back to back on a machine that was also doing other work. Treat small gaps as noise:
+
+| | lake-terms | DuckDB `fts` | Lance | SQLite FTS5 |
+|---|---:|---:|---:|---:|
+| Median search, AND | 82–101 ms | 62 ms | 4 ms | 3–4 ms |
+| Median search, OR | 102–107 ms | 76 ms | 3 ms | 26–38 ms |
+| Add 300 papers, with commit | 0.2–0.5 s | 0.35 s | 0.07 s | not timed |
+| Build the index | 31 s + 5 s merge | 20–22 s | 4–6 s | 8–10 s |
+
+**Lance is much faster locally.** On R2 the order flips for a first search in a new process: 1.0–1.6 s here (catalog local), 1.6–2.3 s for Lance. Repeated searches in one Lance process on R2 took 0.06–0.08 s.
 
 ## What’s been tested remotely?
 
