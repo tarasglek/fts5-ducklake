@@ -103,3 +103,7 @@ cargo test --locked
 ```
 
 [`sqlite_merge`](lake-terms/tests/gate/updates.rs) appends two batches. After each commit and again after merging Parquet files, it compares terms, positions, lengths, hits and scores with a fresh SQLite FTS5 index. Only the reference index gets rebuilt. See the [local transaction examples](lake-terms/tests/local.rs) and [fixture sources and full-size checks](lake-terms/README.md#tests-and-fixtures).
+
+## License
+
+[0BSD](LICENSE): do anything, no credit needed. Close in spirit to SQLite’s public domain. One test file, [lance.rs](lake-terms/tests/gate/lance.rs), is adapted from Lance and stays under [Apache-2.0](lake-terms/tests/gate/LICENSE-lance).

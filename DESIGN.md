@@ -80,7 +80,7 @@ CREATE TABLE l.session(host VARCHAR, file VARCHAR, gen INTEGER);
 CREATE TABLE l.doc(doc BIGINT, host VARCHAR, file VARCHAR, gen INTEGER, n BIGINT, i INTEGER,
                    id VARCHAR, ts TIMESTAMP, who VARCHAR, weight TINYINT, len BIGINT);
 -- lake-terms creates these for index name body. One format row, not merged daily.
-CREATE TABLE l.body_format(version INTEGER, projection BIGINT, docs VARCHAR);
+CREATE TABLE l.body_format(version INTEGER, projection BIGINT, docs VARCHAR, next BIGINT);
 CREATE TABLE l.body_posting(term VARCHAR, doc BIGINT, tf INTEGER, pos INTEGER[]);
 ALTER TABLE l.body_posting SET SORTED BY (term ASC, doc ASC);
 CREATE TEMP VIEW live AS SELECT d.* FROM l.doc d JOIN
