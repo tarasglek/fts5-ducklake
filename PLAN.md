@@ -19,7 +19,8 @@
 ## 2b · Lance instead? Decide before bucket-lake
 
 - [ ] User: is R2's own encryption enough, or must files be encrypted before upload?
-- [ ] Lance on real lake copy: size, search, paths, prefix, bytes read at 40 ms per request.
+- [x] Lance on real lake copy: size, search, bytes read. Paths work; prefix has no direct query in pylance 15.
+- [x] Both on a throwaway R2 bucket, public text only. See Learned.
 - [ ] Astra review: Lance or DuckLake + lake-terms.
 
 ## 3 · bucket-lake
@@ -44,6 +45,11 @@
 
 ## Learned
 
+- 2026-12-25 — Real R2, TREC-COVID, bucket in Eastern Europe, 6 queries × 5, new process each. Cold median: lake-terms encrypted 1.03–1.63 s, plain 1.12–1.69 s, Lance top 100 1.61–2.26 s. Requests: 5–24, 7–31, 26–63. lake-terms used local catalog; fetching 150 KB takes 0.15–0.37 s more. Lance repeat in same process 0.06–0.08 s; lake-terms repeat in new process with cache_httpfs 0.28–0.61 s.
+- 2026-12-25 — DuckLake encryption costs nothing seen: postings 65.3 MB (plain 65.9), not slower.
+- 2026-12-25 — R2 conditional PUT: 30 creates + 30 replaces, 8 at once: always one winner, stale write 412. 150 KB PUT median 0.17 s.
+- 2026-12-25 — Lance on R2: 3 writers × 10 appends, no errors, median 1.33 s, max 11.13 s.
+- 2026-12-25 — Lance, real lake: index 276 MB with 256-doc blocks, 284 with 128 (ours 245); without positions 120–135. Needs text too: 329 MB in Lance, 154 in Parquet zstd. Cold at 40 ms delay about 1 s, 15–20 MB, mostly fixed cost.
 - 2026-12-25 — Lance 15.0.0 has own BM25 index on S3. TREC-COVID, local versitygw: index 75 MB with positions (ours 66), build 5 s, cold search 3–6 MB in 23–59 reads. nDCG@10 AND 0.5754, OR 0.6068 (FTS5 0.5752, 0.5917). Rewrite leaves no stale hit. 3 writers × 20 appends, 60 rows, 0 errors. No encryption before upload found; `BackendWrapper` may be the place for it. Not tested: real data, R2, prefix.
 - 2026-12-25 — Real postings 245 MB. Tried grouping (277), DuckDB file (462), Vortex (411): all bigger. Positions = 60%, near their limit.
 - 2026-12-25 — Review found: word cut at 32768 bytes inside a character blocked whole batch. Keep rest as hex. Test was red, now green.
