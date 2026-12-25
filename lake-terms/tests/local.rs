@@ -95,6 +95,8 @@ fn reject_bad_names_projection_drift_and_duplicate_slots() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut db = lake(&dir)?;
     assert!(Index::new("bad;", "l.docs", "live", 1).is_err());
+    let x = lake_terms::Query::Phrase("x".into());
+    assert!(index()?.score(&db, &x, "_LT_out").is_err());
     let tx = db.transaction()?;
     let other = Index::new("body", "l.docs", "live", 2)?;
     assert!(other.init(&tx).is_err());
@@ -115,7 +117,9 @@ fn huge_word_cut_inside_a_character() -> Result<()> {
         .map(|(i, s)| (i, s.clone()))
         .into();
     gate::insert(&mut db, &rows)?;
-    let mut queries = gate::phrases(&[&long, &other, "漢字"]);
+    // 濁 differs from 漢 in the bytes that stay, 漣 only in the byte that goes.
+    let third = format!("{}濁", "漢".repeat(10922));
+    let mut queries = gate::phrases(&[&long, &other, &third, "漢字"]);
     queries.push((lake_terms::Query::Prefix("漢".into()), "\"漢\"*".into()));
     queries.push((
         lake_terms::Query::Prefix(long.clone()),
@@ -138,6 +142,13 @@ fn append_requires_the_last_batch_in_docs() -> Result<()> {
     let error = index()?.append(&tx, "fresh", "mapped").unwrap_err();
     assert!(error.to_string().contains("not in"), "{error}");
     tx.rollback()?;
+    // One of the two stored twice is not both stored.
+    let tx = db.transaction()?;
+    tx.execute_batch("INSERT INTO fresh VALUES(1,'walrus'),(2,'penguin')")?;
+    index()?.append(&tx, "fresh", "mapped")?;
+    tx.execute_batch("INSERT INTO l.docs SELECT m.doc,len,slot FROM (SELECT min(doc) AS doc FROM mapped) m, mapped")?;
+    assert!(index()?.append(&tx, "fresh", "mapped").is_err());
+    tx.rollback()?;
     // A rollback forgets the batch too.
     let tx = db.transaction()?;
     tx.execute_batch("INSERT INTO fresh VALUES(1,'walrus')")?;
@@ -149,6 +160,8 @@ fn append_requires_the_last_batch_in_docs() -> Result<()> {
         ("fresh", "fresh"),
         ("fresh", "_lt_batch"),
         ("_lt_x", "mapped"),
+        ("fresh", "FRESH"),
+        ("fresh", "_LT_BATCH"),
     ] {
         let tx = db.transaction()?;
         assert!(index()?.append(&tx, input, output).is_err());

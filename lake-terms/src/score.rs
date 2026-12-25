@@ -1,4 +1,4 @@
-use super::{Index, ident, term, tokenizer};
+use super::{Index, temp_name, term, tokenizer};
 use anyhow::Result;
 use duckdb::{Connection, params_from_iter};
 
@@ -20,7 +20,7 @@ impl Index {
     /// No limit: consumers apply their own weights before picking winners.
     pub fn score(&self, db: &Connection, query: &Query, out: &str) -> Result<()> {
         self.validate(db)?;
-        let out = ident(out)?;
+        let out = temp_name(out)?;
         let mut terms = Vec::new();
         let scored = self.compile(query, &mut terms)?;
         let live = &self.live;

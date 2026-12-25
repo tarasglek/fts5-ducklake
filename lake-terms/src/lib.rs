@@ -16,6 +16,13 @@ fn ident(s: &str) -> Result<String> {
     Ok(format!("\"{s}\""))
 }
 
+/// DuckDB ignores the case of names, quoted or not.
+fn temp_name(s: &str) -> Result<String> {
+    let ours = s.to_ascii_lowercase().starts_with("_lt_");
+    ensure!(!ours, "names starting with _lt_ are reserved: {s:?}");
+    ident(s)
+}
+
 fn tokenizer() -> Result<Sqlite> {
     let db = Sqlite::open_in_memory()?;
     db.execute_batch(
@@ -64,7 +71,7 @@ impl Index {
             .split_once('.')
             .ok_or_else(|| anyhow::anyhow!("expected catalog.table"))?;
         ident(name)?;
-        let last = format!("\"_lt_last_{catalog}_{name}\"");
+        let last = format!("\"_lt_last_{catalog}.{name}\"");
         let (catalog, docs_name) = (ident(catalog)?, ident(table)?);
         Ok(Self {
             docs: format!("{catalog}.{docs_name}"),
@@ -127,11 +134,11 @@ impl Index {
     pub fn append(&self, tx: &Transaction<'_>, texts: &str, mapped: &str) -> Result<()> {
         self.validate(tx)?;
         ensure!(
-            texts != mapped && !texts.starts_with("_lt_") && !mapped.starts_with("_lt_"),
-            "bad temp table names: {texts:?}, {mapped:?}"
+            !texts.eq_ignore_ascii_case(mapped),
+            "input and output are both {texts:?}"
         );
-        let input = format!("temp.main.{}", ident(texts)?);
-        let output = ident(mapped)?;
+        let input = format!("temp.main.{}", temp_name(texts)?);
+        let output = temp_name(mapped)?;
         let (docs, posting, last) = (&self.docs, &self.posting, &self.last);
         tx.execute_batch(&format!(
             "CREATE TEMP TABLE IF NOT EXISTS {last}(low BIGINT, high BIGINT)"
@@ -139,7 +146,7 @@ impl Index {
         // Unstored IDs would be given out again, and old words would find the new text.
         ensure!(
             tx.query_row(
-                &format!("SELECT coalesce(bool_and((SELECT count(*) FROM {docs} WHERE doc BETWEEN low AND high) = high-low+1), true) FROM {last}"),
+                &format!("SELECT coalesce(bool_and((SELECT count(*)=high-low+1 AND count(DISTINCT d.doc)=count(*) FROM {docs} d WHERE d.doc BETWEEN b.low AND b.high)), true) FROM {last} b"),
                 [],
                 |r| r.get::<_, bool>(0)
             )?,

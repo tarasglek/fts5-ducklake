@@ -88,6 +88,8 @@ fn parse(parts: &[String]) -> Result<(Query, String)> {
 }
 
 fn build(dir: &str, sql: &str, batch: i64) -> Result<()> {
+    ensure!(batch > 0, "batch must be positive");
+    ensure!(fs::read_dir(dir)?.next().is_none(), "{dir}: not empty");
     let mut db = lake(dir, true)?;
     let tx = db.transaction()?;
     index()?.init(&tx)?;
@@ -97,7 +99,6 @@ fn build(dir: &str, sql: &str, batch: i64) -> Result<()> {
         "COPY ({sql}) TO '{dir}/texts.parquet' (COMPRESSION zstd)"
     ))?;
     println!("stage {:.1}s", start.elapsed().as_secs_f64());
-    ensure!(batch > 0, "batch must be positive");
     let (last, dense): (i64, bool) = db.query_row(
         &format!("SELECT count(*), count(*)>0 AND count(DISTINCT slot)=count(*) AND min(slot)=1 AND max(slot)=count(*) FROM '{dir}/texts.parquet'"),
         [], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -273,6 +274,7 @@ fn append(dir: &str, n: i64) -> Result<()> {
 
 /// DATA has corpus.jsonl, queries.jsonl and qrels/test.tsv. `slot` is the corpus row number.
 fn trec(dir: &str, data: &str) -> Result<()> {
+    ensure!(!data.contains('\''), "quote in path");
     let db = lake(dir, false)?;
     db.execute_batch(&format!("LOAD json;
         CREATE TEMP TABLE ids AS SELECT row_number() OVER () AS slot, _id AS id, title || ' ' || text AS text
@@ -282,7 +284,7 @@ fn trec(dir: &str, data: &str) -> Result<()> {
         CREATE TEMP TABLE ranked(q VARCHAR, slot BIGINT, rank BIGINT)"))?;
     // The pinned files, indexed in file order. Otherwise both engines could be equally wrong.
     let known: bool = db.query_row(&format!("
-        SELECT (SELECT count(*) = 171332 AND count(DISTINCT id) = 171332 FROM ids) AND (SELECT count(*) = 66336 FROM rel)
+        SELECT (SELECT count(*) = 171332 AND count(DISTINCT id) = 171332 FROM ids) AND (SELECT count(*) = 66336 AND count(DISTINCT (q,id)) = 66336 FROM rel)
         AND (SELECT count(*) = 171332 FROM ids JOIN '{dir}/texts.parquet' t USING(slot) WHERE t.text = ids.text)"),
         [], |r| r.get(0))?;
     ensure!(known, "not TREC-COVID, or not indexed in its order");

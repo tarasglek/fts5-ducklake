@@ -200,7 +200,8 @@ code. Reindex about a minute. Not a mixed rewrite test.
 
 **Real size, real code (M):** `lake-terms` with FTS5 words, local copy, 733,863 blocks, 12 cores, warm disk.
 Postings 245 MB (Parquet v2, zstd, 32768 rows/group; about 296 MB with v1), docs 4 MB without source keys.
-Index 96–101 s in batches of 20,000, then merge 17–41 s; peak 2.3 GB, so smaller batches on small machines.
+(v1 and an earlier 96 s index, 17 s merge: separate runs, logs not kept.)
+Index 101 s in batches of 20,000, then merge 41 s; peak 2.3 GB, so smaller batches on small machines.
 Append 300 blocks 0.11 s, not committed. `bucket-lake` sets the Parquet options: DuckLake refuses table
 options in the transaction that creates the table. 413 queries, 9,173,559 hits: same rows as FTS5,
 scores within 4e-15. Not measured: many hidden old generations, long query trees.
@@ -208,7 +209,7 @@ scores within 4e-15. Not measured: many hidden old generations, long query trees
 | New process, score only, no snippets, 15 cases | Time | Peak memory |
 |---|---|---|
 | Opening the lake (part of every row below) | 0.13–0.29 s | |
-| Rare word, common word, path | 0.33–0.61 s | 180–250 MB |
+| Rare word, common word, path | 0.33–0.61 s | 180–390 MB |
 | `"of the"`, `"in the"`, `"to be able to"` | 0.46–0.73 s | 340–440 MB |
 | `a*`, `"of th"*` | 0.29, 0.60 s | 280, 540 MB |
 
@@ -269,7 +270,7 @@ including empty results. nDCG@10 rewards high grades near the top (linear 0/1/2,
 unjudged or -1 = 0); recall@100 counts the fraction of known positives found. Require both metrics
 no worse than same-run FTS5 within 1e-6. Inspect per-topic changes; don't tune on the test set.
 
-**M** FTS5 and `lake-terms`, all topics, same top 100 in the same order: AND **0.575186 / 0.092143**, OR **0.591748 / 0.111188**
+**M** FTS5 and `lake-terms`, all topics, same hits in the same order, up to 100 each: AND **0.575186 / 0.092143**, OR **0.591748 / 0.111188**
 (nDCG / recall). These short-topic runs aren't leaderboard scores or evidence to change Pi defaults.
 **R** Before cutover replay real Pi queries against both versions and compare final session order.
 For changes to weights or age, judge a small private set of Pi queries by hand; paper relevance

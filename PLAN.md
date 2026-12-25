@@ -12,12 +12,13 @@
 ## 2 · Prove search at scale
 
 - [x] Nightly: 8 seeds × 404 edits. Same rows and scores after reopen and merge. 14 min.
-- [x] Before release: fetch TREC-COVID locally. Never commit corpus. Top 100 of all 50 topics = FTS5, same order.
+- [x] Before release: fetch TREC-COVID locally. Never commit corpus. 50 topics, up to 100 hits each = FTS5, same order.
 - [x] Real lake copy, 733,863 blocks. 413 queries, 9.2M hits, all same as FTS5. Slowest timed search 0.73 s.
 - [ ] Speed with many old hidden generations + long queries. Profile before fixing.
 
 ## 3 · bucket-lake
 
+- [ ] Before publish: every posting has its doc, every doc once. Refuse commit otherwise.
 - [ ] First slice: catalog only. Two fresh clients, synthetic SQLite catalog, age recipients, explicit init/read/replace. No DuckLake, cache, merge or delete yet.
 - [ ] Pin local **versitygw** (same as prototype), disposable loopback bucket behind fault proxy. Prove real simultaneous `If-None-Match: *` and same-ETag `If-Match` PUTs: exactly one winner, stale write rejected, GET returns winner bytes + tag. Repeat. Reject backend if it ignores conditions; no HEAD-then-PUT fallback.
 - [ ] Force missing head, denied access, missing ETag, wrong recipient, truncated ciphertext, network down. Fail closed; no implicit init or plaintext leftovers. Initialize only by explicit command.
@@ -38,8 +39,8 @@
 ## Learned
 
 - 2026-12-25 — Review found: word cut at 32768 bytes inside a character blocked whole batch. Keep rest as hex. Test was red, now green.
-- 2026-12-25 — Review found: forget to store docs → IDs reused. Append now refuses. Catalog may change name.
-- 2026-12-25 — Review found: relevance check passed on wrong data (0 = 0). Now pins data, expected numbers, order.
+- 2026-12-25 — Review found: forget to store docs, or store one twice → IDs reused. Append refuses on same connection only; after reopen, not seen. Catalog may change name.
+- 2026-12-25 — Review found: relevance check passed on wrong data (0 = 0). Now checks data, expected numbers, order.
 - 2026-12-25 — Feared phrases of common words slow. Measured: "of the" 0.73 s, 405 MB RAM. No fix needed.
 - 2026-12-25 — Parquet v2: postings 296 → 245 MB. DuckLake refuses table options in creating transaction, so bucket-lake sets them.
 - 2026-12-25 — Stress seed 1 went red: test demanded merge when batches had only `!!!`, no postings file. Test wrong, search right.
