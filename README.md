@@ -1,0 +1,15 @@
+# lake-search
+
+`lake-terms` indexes text in an existing DuckLake. The caller owns the database, transactions, live document view and final ranking. See [the design](DESIGN.md), [checklist](PLAN.md) and [local example](lake-terms/tests/local.rs).
+
+## Local tests (Linux)
+
+Requires Rust (2024 edition), a C compiler, DuckDB 2.0.1 shared library, and that version's `ducklake` and `sqlite` extensions already installed. To provision the extensions once, run `INSTALL ducklake; INSTALL sqlite;` with DuckDB 2.0.1. Tests load them without installing or accessing S3.
+
+```sh
+export DUCKDB_LIB_DIR="$HOME/.local/lib/duckdb-2.0.1"
+export LD_LIBRARY_PATH="$DUCKDB_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+cargo test --locked
+```
+
+Fixture source: [SQLite 3.50.4](https://www.sqlite.org/2025/sqlite-src-3500400.zip), `ext/fts5/test/` (selected files disclaim copyright). `porter.tsv` is the `test_vocab` word/stem pairs from `fts5porter.test` then `fts5porter2.test`, in source order. No Tcl needed. No private data or TREC corpus belongs here.

@@ -42,7 +42,7 @@ indexed results against an independent scan during random updates and inject cra
 s3://bucket/pilake2/
   cat.db.age                 current SQLite catalog, encrypted to the recipients
   catalogs/DATE.age          daily snapshots, keep 7 days
-  data/main/{entry,block,session,doc,posting}/   immutable encrypted Parquet, fresh names
+  data/main/{entry,block,session,doc,body_posting,body_format}/   immutable encrypted Parquet, fresh names
 ~/.config/pilake/            machine key, recipients, bucket settings and auth
 ~/.cache/pilake/             encrypted catalog cache and s3/ range cache, mode 700
 $XDG_RUNTIME_DIR/pilake/     local writer lock and private per-command work.db on tmpfs
@@ -79,8 +79,10 @@ is a stat taken before reading; the hash covers only bytes through the last newl
 CREATE TABLE l.session(host VARCHAR, file VARCHAR, gen INTEGER);
 CREATE TABLE l.doc(doc BIGINT, host VARCHAR, file VARCHAR, gen INTEGER, n BIGINT, i INTEGER,
                    id VARCHAR, ts TIMESTAMP, who VARCHAR, weight TINYINT, len BIGINT);
-CREATE TABLE l.posting(term VARCHAR, doc BIGINT, tf INTEGER, pos INTEGER[]);
-ALTER TABLE l.posting SET SORTED BY (term ASC, doc ASC);
+-- lake-terms creates these for index name body. One format row, not merged daily.
+CREATE TABLE l.body_format(version INTEGER, projection BIGINT, docs VARCHAR);
+CREATE TABLE l.body_posting(term VARCHAR, doc BIGINT, tf INTEGER, pos INTEGER[]);
+ALTER TABLE l.body_posting SET SORTED BY (term ASC, doc ASC);
 CREATE TEMP VIEW live AS SELECT d.* FROM l.doc d JOIN
   (SELECT host,file,max(gen) AS gen FROM l.session GROUP BY host,file) USING (host,file,gen);
 ```
@@ -134,10 +136,10 @@ impl Lake {
     fn maintain(&self, tables: &[Table], policy: &Retention) -> Result<Report>;
 }
 impl Index {
-    fn new(name: Name, all_docs: Table, live: View, projection: u32) -> Result<Self>;
+    fn new(name: &str, all_docs: &str, live: &str, projection: u32) -> Result<Self>;
     fn init(&self, tx: &Tx) -> Result<()>;
-    fn append(&self, tx: &Tx, texts: Temp, mapped: Temp) -> Result<()>;
-    fn score(&self, db: &Db, query: &Query, out: Temp) -> Result<()>;
+    fn append(&self, tx: &Tx, texts: &str, mapped: &str) -> Result<()>;
+    fn score(&self, db: &Db, query: &Query, out: &str) -> Result<()>;
 }
 ```
 

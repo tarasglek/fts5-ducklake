@@ -4,7 +4,7 @@
 
 ## 1 · lake-terms — local DuckLake
 
-- [ ] Append blocks. SQLite stems, positions, lengths match. Rollback clean. Wrong version refused.
+- [x] Append blocks. SQLite stems, positions, lengths match. Rollback clean. Wrong version refused.
 - [ ] Score words + phrases. Same IDs and BM25 as FTS5. Count overlaps, repeats, zero-token docs.
 - [ ] Combine queries. AND, OR, NOT, prefix match FTS5, including scores.
 - [ ] Rewrite + merge. Fixed seed, fresh FTS5 after each step. No stale hits. Run every change.
@@ -31,6 +31,8 @@
 - [ ] Deploy. Restart timers. Verify hourly sync + weekly checks. Keep old copies ≥ 2 weeks; ask before removal.
 
 ## Learned
+
+- 2026-12-25 — Local DuckLake: format row and postings commit together. Rollback and reopen pass. All 23,561 SQLite stems match.
 
 - 2026-12-25 — Delete highest doc, reuse ID: old words hit new text. Allocate above all docs, never live view.
 - 2026-12-25 — FTS rebuilds from lake. Lost lake loses Pi-deleted sessions. One bucket by choice.
