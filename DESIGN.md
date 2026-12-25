@@ -198,19 +198,19 @@ as `search.db`. 300 word queries, 4.67M matching rows identical, scores within 3
 matched the same rows with text verification, not a score comparison or proof of the position
 code. Reindex about a minute. Not a mixed rewrite test.
 
-**Real size, real code (M):** `lake-terms` with FTS5 words, local copy, 732,551 blocks, 12 cores, warm disk.
-Postings 244 MB (Parquet v2, zstd, 32768 rows/group; 296 MB with v1), docs 4 MB without source keys.
-Build 96 s in batches of 20,000, then merge 17 s; peak 2.3 GB, so smaller batches on small machines.
-Append 300 blocks 0.11 s before commit. Set Parquet options lake-wide in `bucket-lake`: DuckLake refuses
-table options in the transaction that creates the table. 413 queries, 1,141,046 hits: same rows, scores
-within 4e-15.
+**Real size, real code (M):** `lake-terms` with FTS5 words, local copy, 733,863 blocks, 12 cores, warm disk.
+Postings 245 MB (Parquet v2, zstd, 32768 rows/group; about 296 MB with v1), docs 4 MB without source keys.
+Index 96–101 s in batches of 20,000, then merge 17–41 s; peak 2.3 GB, so smaller batches on small machines.
+Append 300 blocks 0.11 s, not committed. `bucket-lake` sets the Parquet options: DuckLake refuses table
+options in the transaction that creates the table. 413 queries, 9,173,559 hits: same rows as FTS5,
+scores within 4e-15. Not measured: many hidden old generations, long query trees.
 
-| New process, score only, no snippets | Time | Peak memory |
+| New process, score only, no snippets, 15 cases | Time | Peak memory |
 |---|---|---|
-| Opening the lake (part of every row below) | 0.15 s | |
-| Rare word, common word, path | 0.25–0.31 s | 180–250 MB |
-| `"in the"`, `"to be able to"` | 0.38–0.51 s | 340–440 MB |
-| `a*`, `"of th"*` | 0.33, 0.62 s | 290, 520 MB |
+| Opening the lake (part of every row below) | 0.13–0.29 s | |
+| Rare word, common word, path | 0.33–0.61 s | 180–250 MB |
+| `"of the"`, `"in the"`, `"to be able to"` | 0.46–0.73 s | 340–440 MB |
+| `a*`, `"of th"*` | 0.29, 0.60 s | 280, 540 MB |
 
 **S3 prototype:** real lake copy, local versitygw, 40 ms/request, unlimited bandwidth, DuckDB
 tokenizer, not final Rust/FTS5 code. Catalog 1.2 MB. `entry` 27 MB, `block` 592 MB (620 at 2048
@@ -269,7 +269,7 @@ including empty results. nDCG@10 rewards high grades near the top (linear 0/1/2,
 unjudged or -1 = 0); recall@100 counts the fraction of known positives found. Require both metrics
 no worse than same-run FTS5 within 1e-6. Inspect per-topic changes; don't tune on the test set.
 
-**M** FTS5 and `lake-terms`, all topics, same to six digits: AND **0.575186 / 0.092143**, OR **0.591748 / 0.111188**
+**M** FTS5 and `lake-terms`, all topics, same top 100 in the same order: AND **0.575186 / 0.092143**, OR **0.591748 / 0.111188**
 (nDCG / recall). These short-topic runs aren't leaderboard scores or evidence to change Pi defaults.
 **R** Before cutover replay real Pi queries against both versions and compare final session order.
 For changes to weights or age, judge a small private set of Pi queries by hand; paper relevance

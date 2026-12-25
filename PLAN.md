@@ -11,16 +11,20 @@
 
 ## 2 · Prove search at scale
 
-- [x] Nightly: 8 seeds × 404 edits. Same rows and scores after reopen and merge. 22 min.
-- [x] Before release: fetch TREC-COVID locally. Never commit corpus. Both metrics = FTS5 to 6 digits.
-- [x] Real lake copy, 732,551 blocks. 413 queries, 1.1M hits, all same as FTS5. Slowest search 0.62 s.
+- [x] Nightly: 8 seeds × 404 edits. Same rows and scores after reopen and merge. 14 min.
+- [x] Before release: fetch TREC-COVID locally. Never commit corpus. Top 100 of all 50 topics = FTS5, same order.
+- [x] Real lake copy, 733,863 blocks. 413 queries, 9.2M hits, all same as FTS5. Slowest timed search 0.73 s.
+- [ ] Speed with many old hidden generations + long queries. Profile before fixing.
 
 ## 3 · bucket-lake
 
-- [ ] Attach encrypted isolated lake. Read back exact bytes. Wrong recipient sees nothing.
-- [ ] Publish by ETag. Race three writers, drop replies, kill mid-write. All committed batches once.
-- [ ] Cache optional. Erase, corrupt, race, restart. Same results or loud failure. No cleartext spill.
-- [ ] Merge and list garbage only. Stale writer + sleeping cleaner test. Review before deletes.
+- [ ] First slice: catalog only. Two fresh clients, synthetic SQLite catalog, age recipients, explicit init/read/replace. No DuckLake, cache, merge or delete yet.
+- [ ] Pin local **versitygw** (same as prototype), disposable loopback bucket behind fault proxy. Prove real simultaneous `If-None-Match: *` and same-ETag `If-Match` PUTs: exactly one winner, stale write rejected, GET returns winner bytes + tag. Repeat. Reject backend if it ignores conditions; no HEAD-then-PUT fallback.
+- [ ] Force missing head, denied access, missing ETag, wrong recipient, truncated ciphertext, network down. Fail closed; no implicit init or plaintext leftovers. Initialize only by explicit command.
+- [ ] Add receipt + bounded replay. Drop request before PUT; drop response after successful PUT; let B commit above A before A checks. Same head → retry identical PUT; receipt → success once; loser → rebuild on winner; unresolved → unknown. Force 409/412, 5xx and retry exhaustion.
+- [ ] Attach encrypted DuckLake via httpfs. One table + metadata row, separate private transactions. Fresh uncached readback before publish. Kill after data upload, each private commit, checkpoint and PUT. Reader sees old or whole new state, never half. Scan objects/scratch for sentinel.
+- [ ] Race three writers with frozen input and lake-terms. Remove source mid-retry. Verify exact rows once, unique IDs, FTS5 parity. Corrupt/evict optional cache, mismatch ETag and bytes, restart after spill. Same answer or loud failure.
+- [ ] Merge by same CAS. Pause writer/cleaner across grace, skew clocks, keep old reader. Dry-run only; protect retained catalogs and delete files. Independent review and real R2 conditional-write check before rollout.
 
 ## 4 · pilake — separate repo
 
@@ -33,8 +37,11 @@
 
 ## Learned
 
-- 2026-12-25 — Feared phrases of common words slow. Measured: "in the" 0.51 s, 437 MB RAM. No fix needed.
-- 2026-12-25 — Parquet v2: postings 296 → 244 MB. Must set lake-wide; DuckLake refuses table options in creating transaction. bucket-lake job.
+- 2026-12-25 — Review found: word cut at 32768 bytes inside a character blocked whole batch. Keep rest as hex. Test was red, now green.
+- 2026-12-25 — Review found: forget to store docs → IDs reused. Append now refuses. Catalog may change name.
+- 2026-12-25 — Review found: relevance check passed on wrong data (0 = 0). Now pins data, expected numbers, order.
+- 2026-12-25 — Feared phrases of common words slow. Measured: "of the" 0.73 s, 405 MB RAM. No fix needed.
+- 2026-12-25 — Parquet v2: postings 296 → 245 MB. DuckLake refuses table options in creating transaction, so bucket-lake sets them.
 - 2026-12-25 — Stress seed 1 went red: test demanded merge when batches had only `!!!`, no postings file. Test wrong, search right.
 - 2026-12-25 — Astra plan + review. Opus build.
 - 2026-12-25 — Pick latest generation from blocks: stale hit after empty rewrite. Use session rows. Passed 32 steps, four merges + reopens.

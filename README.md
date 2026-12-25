@@ -16,7 +16,7 @@ Fixture source: [SQLite 3.50.4](https://www.sqlite.org/2025/sqlite-src-3500400.z
 
 ## Full-size checks
 
-- Many random edit histories (about 20 minutes): `cargo test --release --locked -- --include-ignored`
+- Many random edit histories (about 15 minutes): `cargo test --release --locked -- --include-ignored`
 - TREC-COVID, or your own data: `cargo run --release --example scale`. The top of [scale.rs](lake-terms/examples/scale.rs) lists the commands. For TREC-COVID, unzip the pinned archive from the design, `build` from its `corpus.jsonl` (`title || ' ' || text`, `slot` is the row number), then `trec`.
 
 Work happens in full-text copies of your data. Delete the directory afterwards.
