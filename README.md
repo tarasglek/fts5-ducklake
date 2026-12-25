@@ -106,4 +106,4 @@ cargo test --locked
 
 ## License
 
-[0BSD](LICENSE): do anything, no credit needed. Close in spirit to SQLite’s public domain. One test file, [lance.rs](lake-terms/tests/gate/lance.rs), is adapted from Lance and stays under [Apache-2.0](lake-terms/tests/gate/LICENSE-lance).
+[MIT](LICENSE). One test file, [lance.rs](lake-terms/tests/gate/lance.rs), is adapted from Lance and stays under [Apache-2.0](lake-terms/tests/gate/LICENSE-lance).

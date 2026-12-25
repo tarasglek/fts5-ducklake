@@ -2,7 +2,7 @@
 name = "lake-terms"
 version = "0.1.0"
 edition = "2024"
-license = "0BSD"
+license = "MIT"
 publish = false
 
 [dependencies]
