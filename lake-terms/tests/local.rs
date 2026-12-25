@@ -1,3 +1,5 @@
+mod gate;
+
 use anyhow::Result;
 use duckdb::{Connection, Transaction};
 use lake_terms::Index;

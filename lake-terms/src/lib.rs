@@ -34,6 +34,9 @@ pub struct Index {
     projection: u32,
 }
 
+mod score;
+pub use score::Query;
+
 impl Index {
     /// `all_docs` is `catalog.table` with unique `doc BIGINT` and `len BIGINT`.
     /// `live` is a temp view exposing the same columns for searchable rows only.
