@@ -1,4 +1,4 @@
-# lake-search
+# fts5-ducklake
 
 `lake-terms` indexes text in an existing DuckLake. The caller owns the database, transactions, live document view and final ranking. See [the design](DESIGN.md), [checklist](PLAN.md) and [local example](lake-terms/tests/local.rs).
 

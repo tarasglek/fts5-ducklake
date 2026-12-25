@@ -1,6 +1,6 @@
 # One S3 commit for sessions and search
 
-Live design for `lake-search`. See [PLAN.md](PLAN.md) for verified progress. **M** = measured in a prototype or small test. **S** = checked in
+Live design for `fts5-ducklake`. See [PLAN.md](PLAN.md) for verified progress. **M** = measured in a prototype or small test. **S** = checked in
 source or its docs. **R** = reasoned design, including all unmarked instructions and choices.
 
 **R — Keep DuckLake.** Append the text and its index to the same lake. Publish both by replacing
@@ -119,7 +119,7 @@ only an explicit rebuild changes versions. Pin DuckDB and extensions across mach
 
 ## Reusable pieces
 
-`lake-search` owns two independent Rust libraries in one Cargo workspace. `pilake` stays in its
+`fts5-ducklake` owns two independent Rust libraries in one Cargo workspace. `pilake` stays in its
 own repo and consumes them by path. References to `lake.rs`, `search.rs`, `pack.rs` and `remote.rs`
 below or above refer to that consumer. Share a DuckDB transaction and named SQL relations,
 not application structs. Validate and quote names.
