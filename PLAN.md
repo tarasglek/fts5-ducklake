@@ -29,7 +29,8 @@
 Other session may run the DuckLake catalog in a Cloudflare Durable Object. It then orders commits, so no catalog CAS here. Keep decisions free of I/O (sans-IO): functions take state and events, return next action; thin shell does network. Whichever catalog, still needed:
 
 - [ ] Durable Object: does a second update of one row fail, as in DuckLake locally? `lake-terms` IDs depend on it. Run `two_writers_never_share_ids` against it.
-- [ ] Lost replies: batch ID stored with batch, so retry stores once. Lance cases below.
+- [x] `lake-commit`: retry decisions without I/O. All 361 failure orders of a small model (3 writes, 2 looks) checked: never stored twice, never a wrong "stored" or "not stored".
+- [ ] Lost replies: pilake stores a batch ID with each batch and follows `lake-commit`.
 - [ ] Catalog holds file keys: Cloudflare could read data. OK for user?
 - [ ] Catalog export + tested restore. Pi-deleted sessions exist only in lake.
 - [ ] Round trips per search, catalog remote.

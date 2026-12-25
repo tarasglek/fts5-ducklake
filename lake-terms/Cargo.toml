@@ -10,4 +10,5 @@ duckdb = "=1.20001.0"
 rusqlite = { version = "0.44", features = ["bundled"] }
 
 [dev-dependencies]
+lake-commit = { path = "../lake-commit" }
 tempfile = "3"

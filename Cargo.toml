@@ -1,3 +1,3 @@
 [workspace]
-members = ["lake-terms"]
+members = ["lake-commit", "lake-terms"]
 resolver = "3"

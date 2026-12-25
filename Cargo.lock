@@ -638,11 +638,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lake-commit"
+version = "0.1.0"
+
+[[package]]
 name = "lake-terms"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "duckdb",
+ "lake-commit",
  "rusqlite",
  "tempfile",
 ]

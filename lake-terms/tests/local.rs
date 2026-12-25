@@ -259,26 +259,55 @@ fn two_writers(inline: u32) -> Result<()> {
     Ok(())
 }
 
+// The I/O around `lake_commit`: everything it decides is tested there, in every order.
 fn race(db: &mut Connection, worker: i32) -> Result<i32> {
+    use lake_commit::{Commit, Event, Limits, Step};
     db.execute_batch(
         "CREATE TEMP VIEW live AS FROM l.docs; CREATE TEMP TABLE fresh(slot BIGINT, text VARCHAR)",
     )?;
     let mut retries = 0;
     for row in 0..5 {
+        let source = 100 + worker * 10 + row;
+        let limits = Limits {
+            writes: 50,
+            ..Limits::default()
+        };
+        let mut commit = Commit::new(limits, source as u64);
+        // Every second commit loses its reply.
+        let mut lose = row % 2 == 1;
         loop {
-            let tx = db.transaction()?;
-            let source = 100 + worker * 10 + row;
-            tx.execute_batch(&format!("INSERT INTO fresh VALUES({source},'racer')"))?;
-            append(&tx)?;
-            match tx.commit() {
-                Ok(()) => break,
-                Err(e) => anyhow::ensure!(
-                    e.to_string().to_lowercase().contains("conflict") && retries < 200,
-                    "{e}"
-                ),
-            }
-            retries += 1;
+            let event = match commit.step() {
+                Step::Write { wait } => {
+                    std::thread::sleep(wait);
+                    write(db, source, &mut lose)?
+                }
+                Step::Stored => break,
+                step => anyhow::bail!("{step:?}"),
+            };
+            retries += (event == Event::Conflict) as i32;
+            commit.handle(event);
         }
     }
     Ok(retries)
+}
+
+fn write(db: &mut Connection, source: i32, lose: &mut bool) -> Result<lake_commit::Event> {
+    use lake_commit::Event;
+    let tx = db.transaction()?;
+    // Here one row is a batch, so its source is the batch ID.
+    if tx.query_row(
+        "SELECT count(*)>0 FROM l.docs WHERE source=?",
+        [source],
+        |r| r.get(0),
+    )? {
+        return Ok(Event::Found);
+    }
+    tx.execute_batch(&format!("INSERT INTO fresh VALUES({source},'racer')"))?;
+    append(&tx)?;
+    match tx.commit() {
+        Ok(()) if std::mem::take(lose) => Ok(Event::Lost),
+        Ok(()) => Ok(Event::Committed),
+        Err(e) if e.to_string().to_lowercase().contains("conflict") => Ok(Event::Conflict),
+        Err(e) => Err(e.into()),
+    }
 }

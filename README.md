@@ -2,6 +2,8 @@
 
 `lake-terms` indexes text in an existing DuckLake. The caller owns the database, transactions, live document view and final ranking. See [the design](DESIGN.md), [checklist](PLAN.md) and [local example](lake-terms/tests/local.rs).
 
+`lake-commit` decides when to retry a commit, check it or give up, so a batch is stored once. It does no I/O: the caller acts on each step and reports back. The caller must store a batch ID with the rows; see [its contract](lake-commit/src/lib.rs) and [an example with DuckLake](lake-terms/tests/local.rs) (`race`).
+
 ## Scoring
 
 Scores equal SQLite FTS5's BM25 (k1 1.2, b 0.75), with the sign flipped: higher is better. Tests check this. As in FTS5, a word found in half the documents or more counts for almost nothing.
