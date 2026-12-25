@@ -144,6 +144,60 @@ fn words_phrases_and_overlaps() -> Result<()> {
 }
 
 #[test]
+fn boolean_scores_and_prefixes() -> Result<()> {
+    use Query::*;
+    let dir = tempfile::tempdir()?;
+    let mut db = lake(&dir)?;
+    let rows: Rows = [
+        "alpha beta beta",
+        "alpha gamma",
+        "alpha",
+        "beta",
+        "beta gamma",
+        "gamma",
+        "alpha bet betty better",
+        "beta bet bet",
+        "xyz",
+        "xyz",
+        "xyz",
+        "xyz",
+        "!!!",
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, s)| (i as i64 + 11, s.into()))
+    .collect();
+    insert(&mut db, &rows)?;
+    let p = |s: &str| Box::new(Phrase(s.into()));
+    let ab = || And(p("alpha"), p("beta"));
+    check(
+        &db,
+        &rows,
+        &[
+            (ab(), "alpha AND beta".into()),
+            (And(p("alpha"), p("alpha")), "alpha alpha".into()),
+            (Or(p("alpha"), p("beta")), "alpha OR beta".into()),
+            (Not(p("alpha"), p("beta")), "alpha NOT beta".into()),
+            (
+                Or(Box::new(ab()), p("gamma")),
+                "(alpha AND beta) OR gamma".into(),
+            ),
+            (
+                Or(Box::new(Not(p("alpha"), p("beta"))), p("beta")),
+                "(alpha NOT beta) OR beta".into(),
+            ),
+            (Prefix("bet".into()), "bet*".into()),
+            (Prefix("alpha bet".into()), "\"alpha bet\"*".into()),
+            (Prefix("bet be".into()), "\"bet be\"*".into()),
+            (
+                And(p("alpha beta"), Box::new(Prefix("be".into()))),
+                "\"alpha beta\" AND be*".into(),
+            ),
+        ],
+    )
+}
+
+#[test]
 fn sqlite_rank_and_phrase_examples() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut db = lake(&dir)?;

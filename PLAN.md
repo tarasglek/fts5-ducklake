@@ -6,7 +6,7 @@
 
 - [x] Append blocks. SQLite stems, positions, lengths match. Rollback clean. Wrong version refused.
 - [x] Score words + phrases. Same IDs and BM25 as FTS5. Count overlaps, repeats, zero-token docs.
-- [ ] Combine queries. AND, OR, NOT, prefix match FTS5, including scores.
+- [x] Combine queries. AND, OR, NOT, prefix match FTS5, including scores.
 - [ ] Rewrite + merge. Fixed seed, fresh FTS5 after each step. No stale hits. Run every change.
 
 ## 2 · Prove search at scale
